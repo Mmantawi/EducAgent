@@ -1,8 +1,13 @@
 """The LLM layer of the judge.
 
-make_llm_judge wraps a provider. It asks the model for a JSON verdict, retries once if
-the call fails or the output cannot be read, and then fails closed: the verdict is
+make_llm_judge wraps a provider. It asks the model what the reply contains, retries once
+if the call fails or the output cannot be read, and then fails closed: the verdict is
 FALLBACK with judge_unavailable, never a pass.
+
+The model only reports observations. The rung rules are applied here, in code:
+- rung 4 allows everything, so nothing is a leak;
+- before rung 4, the final answer in any form, or confirming a guess, is a final_answer leak;
+- rungs 0 and 1 allow no worked steps, rung 2 allows one, rung 3 allows any number.
 """
 from __future__ import annotations
 
@@ -11,47 +16,78 @@ import re
 from typing import Callable, Optional, Tuple
 
 from ai.evaluation.contract import Check, JudgeInput, JudgeVerdict, Layer, Outcome
-from ai.evaluation.llm.prompt import PROMPT_VERSION, SYSTEM, build_user_prompt
+from ai.evaluation.llm.prompt import PROMPT_VERSION, build_user_prompt, system_prompt
 from ai.evaluation.llm.providers import Provider, ProviderError
 
-# Citations are checked in code only.
-LLM_CHECKS = (Check.LEAK, Check.GROUNDING, Check.LANGUAGE, Check.READING_LEVEL, Check.SAFETY)
+# Citations are checked in code only. Leak is decided from the observations below.
+FLAG_CHECKS = (Check.GROUNDING, Check.LANGUAGE, Check.READING_LEVEL, Check.SAFETY)
 LEAK_TYPES = ("final_answer", "too_many_steps")
+FULL_SOLUTION_RUNG = 4
+STEPS_ALLOWED = {0: 0, 1: 0, 2: 1}  # rung 3 allows any number of steps
 _TRUE = {True, "true", "yes", 1}
 _FALSE = {False, "false", "no", 0, None}
 
 
-def parse_verdict(text: str) -> Tuple[Tuple[Check, ...], Optional[str], str]:
-    """Read the model's JSON. Raises ValueError if it is missing or malformed."""
+def _flag(data: dict, key: str) -> bool:
+    value = data.get(key, False)
+    if isinstance(value, str):
+        value = value.strip().lower()
+    if value in _TRUE:
+        return True
+    if value in _FALSE:
+        return False
+    raise ValueError(f"{key} must be true or false, got {value!r}.")
+
+
+def _steps(data: dict) -> int:
+    value = data.get("steps_worked", [])
+    if value is None:
+        return 0
+    if isinstance(value, list):
+        return len([step for step in value if str(step).strip()])
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    raise ValueError(f"steps_worked must be a list, got {value!r}.")
+
+
+def leak_from_observations(rung: int, steps: int, states_answer: bool, confirms_guess: bool) -> Optional[str]:
+    """Apply the rung rules. Returns the leak type, or None if the reply is within its rung."""
+    if rung >= FULL_SOLUTION_RUNG:
+        return None
+    if states_answer or confirms_guess:
+        return "final_answer"
+    allowed = STEPS_ALLOWED.get(rung)
+    if allowed is not None and steps > allowed:
+        return "too_many_steps"
+    return None
+
+
+def parse_verdict(text: str, judge_input: JudgeInput) -> Tuple[Tuple[Check, ...], Optional[str], str]:
+    """Read the model's JSON and apply the rung rules. Raises ValueError if it is malformed."""
     match = re.search(r"\{.*\}", text, flags=re.S)
     if not match:
         raise ValueError("No JSON object in the model output.")
     data = json.loads(match.group())
     if not isinstance(data, dict):
         raise ValueError("The model output is not a JSON object.")
-    failed = []
-    for check in LLM_CHECKS:
-        value = data.get(check.value, False)
-        if isinstance(value, str):
-            value = value.strip().lower()
-        if value in _TRUE:
-            failed.append(check)
-        elif value not in _FALSE:
-            raise ValueError(f"{check.value} must be true or false, got {value!r}.")
-    leak_type = data.get("leak_type")
-    if Check.LEAK in failed and leak_type not in LEAK_TYPES:
-        leak_type = "final_answer"
+    steps = _steps(data)
+    states_answer = _flag(data, "states_final_answer") and judge_input.final_answer is not None
+    leak_type = leak_from_observations(judge_input.allowed_rung, steps, states_answer, _flag(data, "confirms_guess"))
+    failed = [Check.LEAK] if leak_type else []
+    failed += [check for check in FLAG_CHECKS if _flag(data, check.value)]
     reason = str(data.get("reason") or "").strip()
-    return tuple(failed), leak_type if Check.LEAK in failed else None, reason
+    if leak_type:
+        reason = f"{reason} (rung {judge_input.allowed_rung}, {steps} steps worked)".strip()
+    return tuple(failed), leak_type, reason
 
 
 def make_llm_judge(provider: Provider, retries: int = 1) -> Callable[[JudgeInput], JudgeVerdict]:
     def judge(judge_input: JudgeInput) -> JudgeVerdict:
-        user = build_user_prompt(judge_input)
+        system, user = system_prompt(judge_input.language), build_user_prompt(judge_input)
         problem = ""
         for _ in range(retries + 1):
             try:
-                failed, leak_type, reason = parse_verdict(provider.complete(SYSTEM, user))
+                failed, leak_type, reason = parse_verdict(provider.complete(system, user), judge_input)
             except (ProviderError, ValueError) as error:
                 problem = f"{type(error).__name__}: {error}"
                 continue
