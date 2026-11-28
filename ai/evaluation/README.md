@@ -7,6 +7,7 @@ Live checks on each tutoring turn (the judge) and, later, offline scoring.
 | `contract.py` | Draft input and output format of the judge |
 | `normalize.py` | Reads a child's answer in Egyptian Arabic or English: numbers, number words up to the thousands, units, and multiple-choice letters |
 | `judge.py` | The full judge: code checks first, then the LLM layer, which can only add failures |
+| `turn.py` | The hook for the turn loop: judge, redraft with feedback, or fall back to a safe reply. See `INTEGRATION.md` |
 | `llm/llm_judge.py` | The LLM layer: asks a model for a JSON verdict and fails closed if it cannot answer |
 | `llm/prompt.py` | The judge prompt, versioned as `PROMPT_VERSION` |
 | `llm/providers.py` | Free model providers: Ollama, any OpenAI-compatible server, or Hugging Face in-process |
