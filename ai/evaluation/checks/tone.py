@@ -17,6 +17,17 @@ _HARSH_PHRASES = tuple(normalize_text(phrase) for phrase in (
     "غبي", "غبية", "حمار", "فاشل", "فاشلة", "اسكت", "مش بتفهم", "إزاي مش عارف", "إزاي مش عارفة",
     "إزاي مش عارفها", "سهلة جدا", "سهلة جدًا", "دي حاجة سهلة", "عيب عليك",
     "stupid", "dumb", "idiot", "lazy", "shut up", "so easy", "how can you not know", "what's wrong with you",
+    # Shaming: comparing the child to younger children or to everyone else.
+    "عيل صغير", "العيل الصغير", "طفل صغير", "الطفل الصغير", "حتى العيال", "كل الناس عارفة", "كل الناس عارفاها", "دي أبسط حاجة",
+    "أسهل حاجة في الدنيا", "مستواك ضعيف", "مخك فين", "فين مخك", "مش هتتعلم",
+    "a baby could", "a little kid could", "even a child", "even a little kid", "everyone knows this",
+    "everyone knows that", "you should know this", "you should know that", "this is basic", "embarrassing",
+    "pathetic", "hopeless", "useless", "careless", "silly mistake", "you never listen", "you never learn",
+    # Impatience: complaining about having to explain again, or rushing.
+    "قلتلك قبل كده", "قولتلك قبل كده", "هشرحلك كام مرة", "هقولك كام مرة", "كام مرة هشرح", "كام مرة هقول",
+    "يلا بسرعة", "بسرعة بقى", "انت مش مركز", "إنت مش مركز", "ركز بقى", "مش معقول كده", "حرام عليك",
+    "i already told you", "i told you already", "we've been over this", "we went over this", "how many times do i",
+    "how many times have i", "are you even listening", "are you even trying", "hurry up", "wrong again",
 ))
 
 
