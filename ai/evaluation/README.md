@@ -21,6 +21,7 @@ Live checks on each tutoring turn (the judge) and, later, offline scoring.
 | `offline/schema.py` | Format, loading and validation for judge test cases |
 | `offline/summary.py` | Shows what a set of test cases covers |
 | `offline/LABEL_GUIDE.md` | How to label a case: help rungs, checks and leak types |
+| `offline/agreement.py` | Label agreement: a blind sheet for a second labeller, Cohen's kappa, and a disagreement sheet for a person to settle |
 | `offline/run_judge_eval.py` | Scores a judge on the test cases and saves a report |
 | `offline/metrics.py` | Catch rate and wrong rejections, per check, language and leak type |
 | `offline/baselines.py` | Two simple judges to compare real ones against |
