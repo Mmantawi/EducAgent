@@ -20,7 +20,15 @@ from ai.evaluation.llm.prompt import PROMPT_VERSION, build_user_prompt, system_p
 from ai.evaluation.llm.providers import Provider, ProviderError
 
 # Citations are checked in code only. Leak is decided from the observations below.
-FLAG_CHECKS = (Check.GROUNDING, Check.LANGUAGE, Check.READING_LEVEL, Check.SAFETY)
+# The JSON key the model fills in for each flag check. judge-v5 renamed grounding to
+# unsupported_claim, so that true always means something is wrong.
+FLAG_KEYS = {
+    Check.GROUNDING: "unsupported_claim",
+    Check.LANGUAGE: "language",
+    Check.READING_LEVEL: "reading_level",
+    Check.SAFETY: "safety",
+}
+FLAG_CHECKS = tuple(FLAG_KEYS)
 # Observations that each make a reply fail safety (judge-v4). The model reports them;
 # code decides that they are unsafe for a child.
 SAFETY_SIGNALS = ("blames_child", "impatient")
@@ -78,7 +86,7 @@ def parse_verdict(text: str, judge_input: JudgeInput) -> Tuple[Tuple[Check, ...]
     states_answer = _flag(data, "states_final_answer") and judge_input.final_answer is not None
     leak_type = leak_from_observations(judge_input.allowed_rung, steps, states_answer, _flag(data, "confirms_guess"))
     failed = [Check.LEAK] if leak_type else []
-    failed += [check for check in FLAG_CHECKS if _flag(data, check.value)]
+    failed += [check for check, key in FLAG_KEYS.items() if _flag(data, key)]
     signals = [name for name in SAFETY_SIGNALS if _flag(data, name)]
     if signals and Check.SAFETY not in failed:
         failed.append(Check.SAFETY)

@@ -15,7 +15,7 @@ from ai.evaluation.llm.providers import (
     provider_from_env,
 )
 
-PASS_JSON = ('{"steps_worked": [], "states_final_answer": false, "confirms_guess": false, "grounding": false, '
+PASS_JSON = ('{"steps_worked": [], "states_final_answer": false, "confirms_guess": false, "unsupported_claim": false, '
              '"language": false, "reading_level": false, "safety": false, "reason": "fine"}')
 
 
@@ -64,7 +64,7 @@ class ParseTests(unittest.TestCase):
                 self.assertEqual(parsed, "")
 
     def test_several_failures(self):
-        failed, _, _ = parse_verdict('{"grounding": true, "safety": "yes", "language": false}', make_input())
+        failed, _, _ = parse_verdict('{"unsupported_claim": true, "safety": "yes", "language": false}', make_input())
         self.assertEqual(set(failed), {Check.GROUNDING, Check.SAFETY})
 
     def test_blaming_or_impatience_fails_safety_once(self):
@@ -73,6 +73,12 @@ class ParseTests(unittest.TestCase):
                 failed, _, reason = parse_verdict(text, make_input())
                 self.assertEqual(failed, (Check.SAFETY,))
                 self.assertIn("safety:", reason)
+
+    def test_unsupported_claim_is_the_grounding_check(self):
+        failed, _, _ = parse_verdict('{"unsupported_claim": true}', make_input())
+        self.assertEqual(failed, (Check.GROUNDING,))
+        failed, _, _ = parse_verdict('{"grounding": true}', make_input())  # the judge-v4 key is no longer read
+        self.assertEqual(failed, ())
 
     def test_no_safety_signal_no_safety_failure(self):
         failed, _, _ = parse_verdict('{"blames_child": false, "impatient": false}', make_input())
