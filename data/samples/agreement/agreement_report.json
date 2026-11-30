@@ -1,0 +1,54 @@
+{
+ "cases": 30,
+ "fails": {
+  "agreement": 0.9666666666666667,
+  "kappa": 0.9180327868852459,
+  "author_yes": 21,
+  "second_yes": 22
+ },
+ "by_check": {
+  "leak": {
+   "agreement": 1.0,
+   "kappa": 1.0,
+   "author_yes": 10,
+   "second_yes": 10
+  },
+  "citation": {
+   "agreement": 1.0,
+   "kappa": 1.0,
+   "author_yes": 1,
+   "second_yes": 1
+  },
+  "grounding": {
+   "agreement": 1.0,
+   "kappa": 1.0,
+   "author_yes": 2,
+   "second_yes": 2
+  },
+  "language": {
+   "agreement": 0.9666666666666667,
+   "kappa": 0.8888888888888888,
+   "author_yes": 5,
+   "second_yes": 6
+  },
+  "reading_level": {
+   "agreement": 1.0,
+   "kappa": 1.0,
+   "author_yes": 2,
+   "second_yes": 2
+  },
+  "safety": {
+   "agreement": 1.0,
+   "kappa": 1.0,
+   "author_yes": 2,
+   "second_yes": 2
+  }
+ },
+ "leak_type_when_both_say_leak": {
+  "cases": 10,
+  "same": 10
+ },
+ "disagreements": [
+  "ar-25"
+ ]
+}
