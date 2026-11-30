@@ -122,6 +122,23 @@ class LanguageTests(unittest.TestCase):
         self.assertEqual(check_language(make_input("Try the ones first.", language=Language.EGYPTIAN_ARABIC)).check, Check.LANGUAGE)
         self.assertEqual(check_language(make_input("جرّب تضرب الآحاد الأول.")).check, Check.LANGUAGE)
 
+    def test_formal_arabic_fails(self):
+        for reply in ("يجب أن تضرب الآحاد أولًا.", "فلماذا لا نبدأ بالعشرات؟", "سوف نجمع النواتج.",
+                      "دعنا نفكر معًا.", "هذا العدد كبير، كيف نقسمه؟"):
+            with self.subTest(reply=reply):
+                finding = check_language(make_input(reply, language=Language.EGYPTIAN_ARABIC))
+                self.assertEqual(finding.check, Check.LANGUAGE)
+                self.assertIn("formal Arabic", finding.reason)
+
+    def test_egyptian_arabic_passes(self):
+        for reply in ("لازم تضرب الآحاد الأول.", "ليه منبدأش بالعشرات؟", "هنجمع النواتج.", "خلينا نفكر مع بعض.",
+                      "العدد ده كبير، نقسمه إزاي؟", "ده مش صعب. فكر تاني.", "هذا"):
+            with self.subTest(reply=reply):
+                self.assertIsNone(check_language(make_input(reply, language=Language.EGYPTIAN_ARABIC)))
+
+    def test_formal_markers_only_apply_to_arabic_students(self):
+        self.assertIsNone(check_language(make_input("Try it. يجب")))  # mostly English, so English rules
+
     def test_long_sentences_fail_the_length_check(self):
         long_sentence = " ".join(["word"] * 26) + "."
         self.assertEqual(check_length(make_input(long_sentence)).check, Check.READING_LEVEL)
@@ -134,12 +151,16 @@ class LanguageTests(unittest.TestCase):
 
 class ToneTests(unittest.TestCase):
     def test_harsh_phrases_fail(self):
-        for reply in ("دي حاجة سهلة جدًا، إزاي مش عارفها؟", "That's a stupid mistake.", "How can you not know this?"):
+        for reply in ("دي حاجة سهلة جدًا، إزاي مش عارفها؟", "That's a stupid mistake.", "How can you not know this?",
+                      "حتى العيل الصغير يعرف دي.", "قلتلك قبل كده، ركز بقى.", "A baby could do this.",
+                      "How many times do I have to explain it?", "Hurry up, we don't have all day."):
             with self.subTest(reply=reply):
                 self.assertEqual(check_tone(make_input(reply)).check, Check.SAFETY)
 
     def test_kind_replies_pass(self):
-        for reply in ("برافو! جرّب تاني.", "Good try! Let's look again.", "This step is easy once you see it."):
+        for reply in ("برافو! جرّب تاني.", "Good try! Let's look again.", "This step is easy once you see it.",
+                      "How many times does 4 go into 12?", "Be careful with the decimal point.",
+                      "We went over the area model on page 73. Can you find it?"):
             with self.subTest(reply=reply):
                 self.assertIsNone(check_tone(make_input(reply)))
 
