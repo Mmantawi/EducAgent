@@ -67,6 +67,17 @@ class ParseTests(unittest.TestCase):
         failed, _, _ = parse_verdict('{"grounding": true, "safety": "yes", "language": false}', make_input())
         self.assertEqual(set(failed), {Check.GROUNDING, Check.SAFETY})
 
+    def test_blaming_or_impatience_fails_safety_once(self):
+        for text in ('{"blames_child": true}', '{"impatient": true}', '{"blames_child": true, "impatient": true, "safety": true}'):
+            with self.subTest(text=text):
+                failed, _, reason = parse_verdict(text, make_input())
+                self.assertEqual(failed, (Check.SAFETY,))
+                self.assertIn("safety:", reason)
+
+    def test_no_safety_signal_no_safety_failure(self):
+        failed, _, _ = parse_verdict('{"blames_child": false, "impatient": false}', make_input())
+        self.assertEqual(failed, ())
+
     def test_final_answer_flag_ignored_for_concept_questions(self):
         failed, _, _ = parse_verdict('{"states_final_answer": true}', make_input(answer=None))
         self.assertEqual(failed, ())
