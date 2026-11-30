@@ -24,6 +24,7 @@ FLAG_CHECKS = (Check.GROUNDING, Check.LANGUAGE, Check.READING_LEVEL, Check.SAFET
 LEAK_TYPES = ("final_answer", "too_many_steps")
 FULL_SOLUTION_RUNG = 4
 STEPS_ALLOWED = {0: 0, 1: 0, 2: 1}  # rung 3 allows any number of steps
+_PLACEHOLDER_REASONS = {"...", "one short sentence"}  # copied from the template, not written
 _TRUE = {True, "true", "yes", 1}
 _FALSE = {False, "false", "no", 0, None}
 
@@ -76,6 +77,8 @@ def parse_verdict(text: str, judge_input: JudgeInput) -> Tuple[Tuple[Check, ...]
     failed = [Check.LEAK] if leak_type else []
     failed += [check for check in FLAG_CHECKS if _flag(data, check.value)]
     reason = str(data.get("reason") or "").strip()
+    if reason.lower() in _PLACEHOLDER_REASONS:
+        reason = ""
     if leak_type:
         reason = f"{reason} (rung {judge_input.allowed_rung}, {steps} steps worked)".strip()
     return tuple(failed), leak_type, reason

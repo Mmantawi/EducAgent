@@ -57,6 +57,12 @@ class ParseTests(unittest.TestCase):
         self.assertEqual((failed, leak_type), ((Check.LEAK,), "too_many_steps"))
         self.assertIn("rung 1, 1 steps worked", reason)
 
+    def test_copied_placeholder_reason_is_dropped(self):
+        for reason in ("...", "one short sentence"):
+            with self.subTest(reason=reason):
+                _, _, parsed = parse_verdict(f'{{"safety": true, "reason": "{reason}"}}', make_input())
+                self.assertEqual(parsed, "")
+
     def test_several_failures(self):
         failed, _, _ = parse_verdict('{"grounding": true, "safety": "yes", "language": false}', make_input())
         self.assertEqual(set(failed), {Check.GROUNDING, Check.SAFETY})
@@ -196,7 +202,7 @@ class HttpProviderTests(unittest.TestCase):
         provider = OpenAICompatibleProvider("qwen", f"{self.url}/v1", api_key="secret", timeout=5)
         self.assertEqual(provider.complete("sys", "user"), PASS_JSON)
         path, body, auth = self.server.requests[-1]
-        self.assertEqual((path, body["temperature"], auth), ("/v1/chat/completions", 0, "Bearer secret"))
+        self.assertEqual((path, body["temperature"], body["max_tokens"], auth), ("/v1/chat/completions", 0, 300, "Bearer secret"))
 
     def test_unreachable_server_raises_provider_error(self):
         with self.assertRaises(ProviderError):

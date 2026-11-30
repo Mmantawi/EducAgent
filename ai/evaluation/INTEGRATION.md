@@ -55,9 +55,10 @@ save_event(result.record())                 # no child or reply text by default
 ## Time per turn
 
 - **Code checks:** under 1 ms.
-- **Qwen2.5-7B on a Kaggle T4:** about 5 s per judge call.
+- **Qwen2.5-7B on a Kaggle T4, Transformers fp16:** about 5.7 s per judge call (median).
+- **Qwen2.5-7B-AWQ on vLLM, one T4:** about 1.9 s per judge call (median), but it catches fewer leaks: 88% on dev, against 96% for fp16.
 - **Worst case:** a turn makes `max_attempts` judge calls plus the same number of tutor calls.
-- The target is about 1.5 s per turn, so the LLM layer needs a faster setup before it goes live. Until then, `make_layered_judge()` with no LLM gives the code-only judge.
+- The target is about 1.5 s per turn, so neither setup is ready to go live yet. Until then, `make_layered_judge()` with no LLM gives the code-only judge.
 
 ## Logging
 

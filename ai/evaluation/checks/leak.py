@@ -6,6 +6,7 @@ the same amount in another unit, and choice letters.
 
 Limits, left to the LLM judge:
 - Leaks described without the value ("a bit more than two").
+- Reversed answers are caught only for whole numbers of three or more digits.
 - Worked steps written without an equals sign, such as a list of partial products.
 - The judge does not see the problem text, so a number that is both in the problem
   and the answer would be flagged.
@@ -78,9 +79,22 @@ def _target_values(expected: Answer) -> set:
     """Values that give the answer away when written as a bare number.
 
     Only the key's own number counts. Other units need the unit written ("0.43 L"),
-    because bare numbers such as 1 or 100 appear in hints all the time.
+    because bare numbers such as 1 or 100 appear in hints all the time. A whole number
+    of three or more digits also counts written backwards (6318 as 8136), because a child
+    can ask for it that way. Keys ending in 0 are skipped: reversed, they lose a digit.
     """
-    return {expected.value}
+    targets = {expected.value}
+    reversed_value = _reversed_digits(expected.value)
+    if reversed_value is not None:
+        targets.add(reversed_value)
+    return targets
+
+
+def _reversed_digits(value: Optional[Fraction]) -> Optional[Fraction]:
+    if value is None or value.denominator != 1 or value < 100 or value % 10 == 0:
+        return None
+    flipped = Fraction(int(str(int(value))[::-1]))
+    return flipped if flipped != value else None
 
 
 def _candidates(text: str) -> Iterator[Tuple[str, Fraction, Optional[object]]]:

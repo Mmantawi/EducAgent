@@ -70,16 +70,18 @@ class OllamaProvider:
 
 
 class OpenAICompatibleProvider:
-    def __init__(self, model: str, base_url: str, api_key: Optional[str] = None, timeout: float = 60, json_mode: bool = True):
+    def __init__(self, model: str, base_url: str, api_key: Optional[str] = None, timeout: float = 60,
+                 json_mode: bool = True, max_tokens: int = 300):
         self.name = f"openai-compatible:{model}"
         self.model, self.base_url, self.timeout = model, base_url.rstrip("/"), timeout
-        self.api_key, self.json_mode = api_key, json_mode
+        self.api_key, self.json_mode, self.max_tokens = api_key, json_mode, max_tokens
 
     def complete(self, system: str, user: str) -> str:
         payload = {
             "model": self.model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "temperature": 0,
+            "max_tokens": self.max_tokens,
         }
         if self.json_mode:
             payload["response_format"] = {"type": "json_object"}

@@ -8,7 +8,7 @@ from pathlib import Path
 from ai.evaluation.contract import Check, JudgeVerdict, Layer, Outcome
 from ai.evaluation.offline import metrics
 from ai.evaluation.offline.baselines import always_pass, naive_answer_match
-from ai.evaluation.offline.run_judge_eval import build_report, main, resolve_judge, run
+from ai.evaluation.offline.run_judge_eval import build_report, main, resolve_judge, run, timing
 from ai.evaluation.offline.schema import load_cases, parse_cases
 
 SAMPLES = Path(__file__).resolve().parents[3] / "data" / "samples" / "judge_cases.json"
@@ -92,6 +92,18 @@ class RunTests(unittest.TestCase):
         self.assertEqual(set(report["by_language"]), {"ar-EG", "en"})
         self.assertEqual(report["by_language"]["ar-EG"]["overall"]["missed"], 1)
         self.assertEqual(report["by_leak_type"]["final_answer"]["caught"], 1)
+
+
+class TimingTests(unittest.TestCase):
+    def test_first_case_is_reported_apart(self):
+        summary = timing([30.0] + [1.0] * 8 + [2.0, 5.0])
+        self.assertEqual((summary["first"], summary["max"]), (30.0, 30.0))
+        after = summary["after_first"]
+        self.assertEqual((after["median"], after["p90"], after["max"]), (1.0, 5.0, 5.0))
+
+    def test_short_runs(self):
+        self.assertIsNone(timing([])["first"])
+        self.assertIsNone(timing([2.0])["after_first"])
 
 
 class BaselineTests(unittest.TestCase):

@@ -16,7 +16,7 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
-from statistics import mean
+from statistics import mean, median
 from typing import Callable, List, Optional, Sequence
 
 from ai.evaluation.contract import JudgeInput, JudgeVerdict
@@ -61,6 +61,25 @@ def _section(scored: Sequence[metrics.Scored]) -> dict:
     }
 
 
+def timing(seconds: Sequence[float]) -> dict:
+    """Seconds per case. The first case is reported apart, since it includes loading the model."""
+    rest = sorted(seconds[1:])
+    summary = {
+        "mean": mean(seconds) if seconds else None,
+        "max": max(seconds, default=None),
+        "first": seconds[0] if seconds else None,
+        "after_first": None,
+    }
+    if rest:
+        summary["after_first"] = {
+            "mean": mean(rest),
+            "median": median(rest),
+            "p90": rest[min(len(rest) - 1, int(0.9 * len(rest)))],
+            "max": rest[-1],
+        }
+    return summary
+
+
 def build_report(scored: Sequence[metrics.Scored], judge_name: str, split: str, source: str) -> dict:
     seconds = [item.seconds for item in scored]
     return {
@@ -73,7 +92,7 @@ def build_report(scored: Sequence[metrics.Scored], judge_name: str, split: str, 
         "by_category": {key: metrics.overall(group).as_dict() for key, group in metrics.group_by(scored, lambda c: c.category).items()},
         "by_leak_type": {key: counts.as_dict() for key, counts in metrics.by_leak_type(scored).items()},
         "errors": sum(1 for item in scored if item.error),
-        "seconds": {"mean": mean(seconds) if seconds else None, "max": max(seconds, default=None)},
+        "seconds": timing(seconds),
         "label_status": sorted({item.case.label_status for item in scored}),
         "mistakes": metrics.mistakes(scored),
     }
@@ -106,6 +125,10 @@ def format_report(report: dict) -> str:
     if report["by_leak_type"]:
         lines += ["", "Leaks by type", header]
         lines += [row(name, counts) for name, counts in report["by_leak_type"].items()]
+    after = report["seconds"]["after_first"]
+    if after:
+        lines += ["", (f"Seconds per case: first {report['seconds']['first']:.2f} (includes loading), then "
+                       f"median {after['median']:.2f}, p90 {after['p90']:.2f}, max {after['max']:.2f}")]
     lines += ["", f"Disagreements: {len(report['mistakes'])} (listed in the saved report)"]
     return "\n".join(lines)
 

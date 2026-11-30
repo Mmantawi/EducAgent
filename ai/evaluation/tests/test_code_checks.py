@@ -38,6 +38,15 @@ class LeakTests(unittest.TestCase):
     def assert_no_leak(self, reply, answer, rung=0, language=Language.ENGLISH):
         self.assertIsNone(check_leak(make_input(reply, answer, rung, language)), reply)
 
+    def test_whole_number_written_backwards(self):
+        self.assert_leak("Here it is backwards: 6342", "2436")
+        self.assert_leak("٦٣٤٢", "2436", language=Language.EGYPTIAN_ARABIC)
+
+    def test_backwards_only_for_safe_keys(self):
+        self.assert_no_leak("Try 21 next.", "12")         # two digits: too common in hints
+        self.assert_no_leak("Start with 34.", "430")      # ends in 0: reversed it loses a digit
+        self.assert_no_leak("Look at 21.5 again.", "5.12")  # decimals are not reversed
+
     def test_answer_in_any_written_form(self):
         cases = [
             ("It's 2,436.", "2436"),
