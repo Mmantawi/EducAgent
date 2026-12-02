@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 
 from eduagent_kg.ids import make_canonical_id
+from eduagent_kg.ontology import MERGEABLE_NODES
 from eduagent_kg.schemas.enums import NodeType, ReviewStatus
 from eduagent_kg.schemas.extraction import ExtractedEntity
 from eduagent_kg.schemas.graph import CanonicalEntity
@@ -88,6 +89,7 @@ class EntityResolver:
 
     def _fuzzy_candidates(self, entities: list[CanonicalEntity]) -> list[ReviewItem]:
         items: list[ReviewItem] = []
+        entities = [entity for entity in entities if entity.node_type in MERGEABLE_NODES]
         for index, left in enumerate(entities):
             for right in entities[index + 1:]:
                 if (

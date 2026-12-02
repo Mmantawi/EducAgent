@@ -5,12 +5,16 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from eduagent_kg.config import Settings
 from eduagent_kg.schemas.queries import (
     ConceptDetail, ConceptSearchResponse, ConceptSourcesResponse, DependentsResponse,
-    ExercisesResponse, PrerequisiteResponse, RelatedConceptsResponse,
+    ExercisesResponse, PrerequisiteResponse, RelatedConceptsResponse, TutorGraphContext,
 )
 from eduagent_kg.storage import Neo4jGraphStore
 
 from .neo4j import Neo4jGraphQueryRepository
 from .service import GraphQueryService
+from .tutor_context import build_tutor_graph_context
+
+# Preview switch: also follow links nobody has reviewed yet (results carry approved=false).
+UNREVIEWED = Query(default=False, description="Also follow unreviewed and candidate links")
 
 
 def get_graph_service(request: Request) -> GraphQueryService:
@@ -29,6 +33,21 @@ def create_router() -> APIRouter:
     ):
         return service.search_concepts(q, subject=subject, grade=grade, limit=limit)
 
+    @router.get("/context", response_model=TutorGraphContext)
+    def get_tutor_context(
+        q: str = Query(min_length=1, description="Topic text or a concept_id"),
+        section_id: list[str] = Query(
+            default=[], description="Sections RAG retrieved for q, best first; repeatable"
+        ),
+        max_depth: int = Query(default=1, ge=1, le=10),
+        include_unreviewed: bool = UNREVIEWED,
+        service: GraphQueryService = Depends(get_graph_service),
+    ):
+        return build_tutor_graph_context(
+            service, q, section_ids=section_id, max_prerequisite_depth=max_depth,
+            include_unreviewed=include_unreviewed,
+        )
+
     @router.get("/concepts/{concept_id}", response_model=ConceptDetail)
     def get_concept(concept_id: str, service: GraphQueryService = Depends(get_graph_service)):
         return _require_concept(service, concept_id)
@@ -36,31 +55,37 @@ def create_router() -> APIRouter:
     @router.get("/concepts/{concept_id}/prerequisites", response_model=PrerequisiteResponse)
     def get_prerequisites(
         concept_id: str, max_depth: int = Query(default=1, ge=1, le=10),
+        include_unreviewed: bool = UNREVIEWED,
         service: GraphQueryService = Depends(get_graph_service),
     ):
         _require_concept(service, concept_id)
-        return service.get_prerequisites(concept_id, max_depth=max_depth)
+        return service.get_prerequisites(
+            concept_id, max_depth=max_depth, include_unreviewed=include_unreviewed
+        )
 
     @router.get("/concepts/{concept_id}/dependents", response_model=DependentsResponse)
     def get_dependents(
-        concept_id: str, service: GraphQueryService = Depends(get_graph_service),
+        concept_id: str, include_unreviewed: bool = UNREVIEWED,
+        service: GraphQueryService = Depends(get_graph_service),
     ):
         _require_concept(service, concept_id)
-        return service.get_dependents(concept_id)
+        return service.get_dependents(concept_id, include_unreviewed=include_unreviewed)
 
     @router.get("/concepts/{concept_id}/related", response_model=RelatedConceptsResponse)
     def get_related(
-        concept_id: str, service: GraphQueryService = Depends(get_graph_service),
+        concept_id: str, include_unreviewed: bool = UNREVIEWED,
+        service: GraphQueryService = Depends(get_graph_service),
     ):
         _require_concept(service, concept_id)
-        return service.get_related_concepts(concept_id)
+        return service.get_related_concepts(concept_id, include_unreviewed=include_unreviewed)
 
     @router.get("/concepts/{concept_id}/exercises", response_model=ExercisesResponse)
     def get_exercises(
-        concept_id: str, service: GraphQueryService = Depends(get_graph_service),
+        concept_id: str, include_unreviewed: bool = UNREVIEWED,
+        service: GraphQueryService = Depends(get_graph_service),
     ):
         _require_concept(service, concept_id)
-        return service.get_exercises(concept_id)
+        return service.get_exercises(concept_id, include_unreviewed=include_unreviewed)
 
     @router.get("/concepts/{concept_id}/sources", response_model=ConceptSourcesResponse)
     def get_sources(

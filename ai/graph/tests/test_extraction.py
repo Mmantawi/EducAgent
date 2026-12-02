@@ -9,9 +9,13 @@ from pathlib import Path
 from eduagent_kg.extraction.assembler import GraphFragmentAssembler
 from eduagent_kg.extraction.cli import main as extraction_main
 from eduagent_kg.extraction.openai_compatible import (
-    OpenAICompatibleExtractionProvider, draft_json_schema, parse_draft,
+    OpenAICompatibleExtractionProvider, draft_json_schema, merge_drafts,
+    parse_draft,
 )
-from eduagent_kg.extraction.prompt import build_extraction_prompt
+from eduagent_kg.extraction.prompt import (
+    FIRST_LIMITS, GLEANING_LIMITS, GLEANING_PROMPT, SHORTER_LIMITS, SHORTER_PROMPT,
+    build_extraction_prompt,
+)
 from eduagent_kg.extraction.provider import ModelOutputError
 from eduagent_kg.schemas.documents import TextbookSection
 from eduagent_kg.schemas.enums import NodeType
@@ -128,7 +132,7 @@ class OpenAICompatibleProviderTest(unittest.TestCase):
         self.assertEqual(len(_FakeServer.requests), 3)  # stops after an empty gleaning round
         second_request = _FakeServer.requests[1]["messages"]
         self.assertEqual(second_request[-2]["role"], "assistant")
-        self.assertIn("MANY nodes and relationships were missed", second_request[-1]["content"])
+        self.assertEqual(second_request[-1]["content"], GLEANING_PROMPT)
         names = [entity.name for entity in result.parsed.entities]
         self.assertEqual(names.count("Second (unit of time)"), 1)
         self.assertIn("Minute", names)
@@ -161,6 +165,28 @@ class OpenAICompatibleProviderTest(unittest.TestCase):
         _FakeServer.reply = {"content": '{"entities": [{"local_id": "a', "finish_reason": "length"}
         with self.assertRaisesRegex(ModelOutputError, "max_tokens"):
             self.provider.extract(_section())
+
+    def test_cut_off_answer_is_asked_again_shorter(self):
+        cut_off = '{"entities": [{"local_id": "a'
+        _FakeServer.queued = [
+            {"content": cut_off, "finish_reason": "length"},
+            {"content": json.dumps(MODEL_OUTPUT), "finish_reason": "stop"},
+            {"content": json.dumps({"entities": [], "relationships": []}), "finish_reason": "stop"},
+        ]
+        result = self.provider.extract(_section())
+        self.assertIn("second", [e.local_id for e in result.parsed.entities])
+        self.assertTrue(any("cut off" in warning for warning in result.warnings))
+
+        first, shorter, gleaning = _FakeServer.requests[-3:]
+        self.assertNotIn(SHORTER_PROMPT, first["messages"][-1]["content"])
+        self.assertIn(SHORTER_PROMPT, shorter["messages"][-1]["content"])
+        self.assertNotIn(cut_off, json.dumps(shorter["messages"]))
+        limits = [
+            tuple(request["response_format"]["json_schema"]["schema"]["properties"][name]["maxItems"]
+                  for name in ("entities", "relationships"))
+            for request in (first, shorter, gleaning)
+        ]
+        self.assertEqual(limits, [FIRST_LIMITS, SHORTER_LIMITS, GLEANING_LIMITS])
 
     def test_bad_items_are_dropped_and_good_ones_kept(self):
         result = self.provider.extract(_section())
@@ -239,7 +265,7 @@ class SchemaAndParsingTest(unittest.TestCase):
         prompt = build_extraction_prompt(_section())
         for kind in ("USES", "COMPONENT_OF", "INVERSE_OF", "CONTRASTS_WITH", "RELATED_TO"):
             self.assertIn(f"- {kind} (", prompt)
-        self.assertIn("every pair of nodes", prompt)
+        self.assertIn("AND TO EACH OTHER", prompt)
 
     def test_parse_strips_thinking_and_code_fences(self):
         raw = "<think>plan</think>\n```json\n{\"entities\": [], \"relationships\": []}\n```"
@@ -321,6 +347,39 @@ class SchemaAndParsingTest(unittest.TestCase):
         self.assertIn("never emit both", prompt)
         self.assertIn("WHOLE 1-10 scale", prompt)
         self.assertIn("Never create a skill that only wraps a concept", prompt)  # Kaggle v7 twins
+
+    def test_prompts_have_no_number_to_aim_for_and_do_not_ask_for_every_pair(self):
+        prompt = build_extraction_prompt(_section())
+        # Kaggle v9: "at most 12 nodes" made the model list 12 in 8 of 9 lessons.
+        for text in (prompt, GLEANING_PROMPT):
+            self.assertNotIn("at most", text.lower())
+        self.assertNotIn("MANY", GLEANING_PROMPT)
+        self.assertNotIn("every pair", prompt)
+        self.assertNotIn("emit every link", prompt)
+
+    def test_underscores_in_names_become_spaces(self):
+        def entity(local_id, name):
+            return {"local_id": local_id, "node_type": "Concept", "name": name,
+                    "description": "d", "evidence_text": "Write 3_5 here."}
+
+        warnings: list[str] = []
+        draft = parse_draft(json.dumps({"entities": [
+            entity("place_value", "place_value"), entity("b", "Write_in__word_form "),
+            entity("c", "x-axis"), entity("d", "L.C.M"), entity("e", "__"),
+        ], "relationships": [
+            {"local_id": "r1", "relationship_type": "USES", "source_local_id": "b",
+             "target_local_id": "place_value", "evidence_text": "Write 3_5 here."},
+        ]}), warnings)
+        self.assertEqual([e.name for e in draft.entities],
+                         ["Place value", "Write in word form", "x-axis", "L.C.M"])
+        self.assertEqual(len(warnings), 1)  # nothing was left of "__"
+        # IDs and quotes must stay as they are, or links and evidence checks would break.
+        self.assertEqual(draft.relationships[0].target_local_id, draft.entities[0].local_id)
+        self.assertEqual(draft.entities[0].evidence_text, "Write 3_5 here.")
+        # The follow-up's normally written copy is the same node.
+        extra = parse_draft(json.dumps({"entities": [entity("z", "Place Value")],
+                                        "relationships": []}))
+        self.assertEqual(merge_drafts(draft, extra), 0)
 
     def test_parse_rejects_non_json(self):
         with self.assertRaises(ModelOutputError):

@@ -7,6 +7,9 @@ from .enums import BlockType
 class ParsedBlock(ContractModel):
     block_id: str = Field(min_length=1)
     block_type: BlockType
+    source_type: str | None = Field(
+        default=None, description="The parser's own label, e.g. 'header' or 'footer'"
+    )
     text: str = ""
     page_start: int = Field(ge=1)
     page_end: int = Field(ge=1)

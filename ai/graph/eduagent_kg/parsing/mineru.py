@@ -125,6 +125,7 @@ class MinerUParser(DocumentParser):
                 blocks.append(ParsedBlock(
                     block_id=f"block:p{page_no}:{order}",
                     block_type=block_type,
+                    source_type=raw_type,
                     text=text,
                     page_start=page_no,
                     page_end=page_no,
@@ -183,6 +184,7 @@ class MinerUParser(DocumentParser):
                 blocks.append(ParsedBlock(
                     block_id=block_id,
                     block_type=block_type,
+                    source_type=raw_type,
                     text=text,
                     page_start=page_no,
                     page_end=page_no,
@@ -199,6 +201,7 @@ class MinerUParser(DocumentParser):
 
         if not blocks:
             raise ParserError("docvortex.middle output contained no convertible content blocks")
+        producer = (payload.get("metadata") or {}).get("producer") or {}
         declared_page_count = (
             payload.get("metadata", {}).get("document", {}).get("page_count")
             if isinstance(payload.get("metadata"), dict) else None
@@ -211,7 +214,8 @@ class MinerUParser(DocumentParser):
             source_uri=str(pdf_path),
             page_count=page_count,
             parser_name=self.name,
-            parser_version=self.version,
+            # Saved output says which version made it, so reading it doesn't need MinerU.
+            parser_version=str(producer.get("version") or "") or self.version,
             blocks=blocks,
         )
 
@@ -220,10 +224,13 @@ def _collect_text(value) -> str:
     if isinstance(value, str):
         return value
     if isinstance(value, list):
-        return "".join(_collect_text(item) for item in value)
+        # Items that hold a list of their own are lines (lists, contents pages); others are
+        # pieces of one line.
+        lines = any(isinstance(i, dict) and isinstance(i.get("content"), list) for i in value)
+        return ("\n" if lines else "").join(_collect_text(item) for item in value)
     if isinstance(value, dict):
-        if isinstance(value.get("content"), str):
-            return value["content"]
+        if isinstance(value.get("content"), (str, list)):
+            return _collect_text(value["content"])
         return "".join(_collect_text(value.get(key, [])) for key in ("lines", "spans", "blocks"))
     return ""
 

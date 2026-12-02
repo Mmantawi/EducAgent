@@ -1,3 +1,4 @@
+import hashlib
 from collections import Counter
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
@@ -18,6 +19,9 @@ from eduagent_kg.ontology import (
 
 from .normalization import normalize_text
 from .resolver import EntityResolver
+
+
+DESCRIPTION_CATEGORY = "description_approval"
 
 
 class HierarchicalGraphMerger:
@@ -88,31 +92,20 @@ class HierarchicalGraphMerger:
                 )
                 self._merge_edge(target_collection, canonical)
                 if canonical.disposition == ClaimDisposition.INFERRED:
-                    review_items.append(ReviewItem(
-                        review_id=f"review:relationship:{canonical.canonical_id}",
-                        category="inferred_prerequisite",
-                        target_id=canonical.canonical_id,
-                        reason=f"LLM-inferred {canonical.relationship_type.value} requires explicit human approval.",
-                        payload=canonical.model_dump(mode="json"),
-                    ))
+                    review_items.append(link_review_item(canonical, candidate=True))
 
         folded = fold_inferred_into_quoted(relationships, candidates)
         review_items = [item for item in review_items
                         if not (item.category == "inferred_prerequisite" and item.target_id in folded)]
         for _, textbook in ordered_datasets:
             self._add_hierarchy(textbook, nodes, relationships)
-        review_items.extend(self._relationship_reviews(relationships, candidates))
+        review_items.extend(link_warnings([*relationships.values(), *candidates.values()]))
         for edge in relationships.values():
             if self.auto_approve_structural and edge.relationship_type in STRUCTURAL_RELATIONSHIPS:
                 _approve_structural(edge)
                 continue
             if edge.review_status != ReviewStatus.APPROVED:
-                review_items.append(ReviewItem(
-                    review_id=f"review:relationship:{edge.canonical_id}",
-                    category="relationship_approval", target_id=edge.canonical_id,
-                    reason="Extracted relationship requires explicit review before Neo4j import.",
-                    payload=edge.model_dump(mode="json"),
-                ))
+                review_items.append(link_review_item(edge, candidate=False))
         textbooks = [textbook for _, textbook in ordered_datasets]
         book_ids = sorted({textbook.book_id for textbook in textbooks})
         graph_id = f"graph:{uuid5(NAMESPACE_URL, '|'.join(book_ids))}"
@@ -124,7 +117,9 @@ class HierarchicalGraphMerger:
             relationships=sorted(relationships.values(), key=lambda r: r.canonical_id),
             candidate_relationships=sorted(candidates.values(), key=lambda r: r.canonical_id),
         )
-        queue = ReviewQueue(graph_id=graph_id, items=_dedupe_review_items(review_items))
+        queue = ReviewQueue(graph_id=graph_id, items=sync_description_reviews(
+            graph, _dedupe_review_items(review_items)
+        ))
         counts = Counter(item.relationship_type.value for item in graph.relationships)
         stats = MergeStatistics(
             total_extracted_entities=len(mentions), total_canonical_entities=len(graph.nodes),
@@ -214,31 +209,125 @@ class HierarchicalGraphMerger:
         else:
             fold_edge(collection[key], edge)
 
-    def _relationship_reviews(self, relationships, candidates) -> list[ReviewItem]:
-        items: list[ReviewItem] = []
-        all_edges = list(relationships.values()) + list(candidates.values())
-        keys = {(e.relationship_type, e.source_canonical_id, e.target_canonical_id): e for e in all_edges}
-        for edge in all_edges:
-            if edge.relationship_type not in ACYCLIC_RELATIONSHIPS:
-                continue
-            reverse = keys.get((edge.relationship_type, edge.target_canonical_id, edge.source_canonical_id))
-            if reverse and edge.canonical_id < reverse.canonical_id:
-                items.append(ReviewItem(
-                    review_id=f"review:contradiction:{edge.canonical_id}:{reverse.canonical_id}",
-                    category="contradictory_relationships", target_id=edge.canonical_id,
-                    reason="Opposing directed relationships require review.",
-                    payload={"relationship_ids": [edge.canonical_id, reverse.canonical_id]},
-                ))
-            if edge.relationship_type != RelationshipType.PART_OF and not any(
-                ref.evidence_text for ref in edge.provenance
-            ):
-                items.append(ReviewItem(
-                    review_id=f"review:missing-evidence:{edge.canonical_id}",
-                    category="missing_evidence", target_id=edge.canonical_id,
-                    reason="Relationship has provenance coordinates but no textual evidence.",
-                    payload=edge.model_dump(mode="json"),
-                ))
-        return items
+
+def link_warnings(all_edges: list[CanonicalRelationship]) -> list[ReviewItem]:
+    """Review items for links that contradict each other or have no quote to back them up."""
+    items: list[ReviewItem] = []
+    keys = {(e.relationship_type, e.source_canonical_id, e.target_canonical_id): e for e in all_edges}
+    for edge in all_edges:
+        if edge.relationship_type not in ACYCLIC_RELATIONSHIPS:
+            continue
+        reverse = keys.get((edge.relationship_type, edge.target_canonical_id, edge.source_canonical_id))
+        if reverse and edge.canonical_id < reverse.canonical_id:
+            items.append(ReviewItem(
+                review_id=f"review:contradiction:{edge.canonical_id}:{reverse.canonical_id}",
+                category="contradictory_relationships", target_id=edge.canonical_id,
+                reason="Opposing directed relationships require review.",
+                payload={"relationship_ids": [edge.canonical_id, reverse.canonical_id]},
+            ))
+        if edge.relationship_type != RelationshipType.PART_OF and not any(
+            ref.evidence_text for ref in edge.provenance
+        ):
+            items.append(ReviewItem(
+                review_id=f"review:missing-evidence:{edge.canonical_id}",
+                category="missing_evidence", target_id=edge.canonical_id,
+                reason="Relationship has provenance coordinates but no textual evidence.",
+                payload=edge.model_dump(mode="json"),
+            ))
+    return items
+
+
+def link_review_item(edge: CanonicalRelationship, *, candidate: bool) -> ReviewItem:
+    """The review item that lets a person approve or reject a link."""
+    return ReviewItem(
+        review_id=f"review:relationship:{edge.canonical_id}",
+        category="inferred_prerequisite" if candidate else "relationship_approval",
+        target_id=edge.canonical_id,
+        reason=(
+            f"LLM-inferred {edge.relationship_type.value} requires explicit human approval."
+            if candidate else "Extracted relationship requires explicit review before Neo4j import."
+        ),
+        payload=edge.model_dump(mode="json"),
+    )
+
+
+def description_review_item(node: CanonicalEntity) -> ReviewItem:
+    """The review item that lets a person approve, correct or reject a node's description.
+
+    Its id includes a fingerprint of the text, so a decision can't apply to a different text.
+    """
+    fingerprint = hashlib.sha256(node.description.encode("utf-8")).hexdigest()[:12]
+    return ReviewItem(
+        review_id=f"review:description:{node.canonical_id}:{fingerprint}",
+        category=DESCRIPTION_CATEGORY, target_id=node.canonical_id,
+        reason=f"Is this description of '{node.name}' correct? It stays hidden until approved.",
+        payload={
+            "node_type": node.node_type.value, "name": node.name,
+            "description": node.description,
+            "quotes": [ref.evidence_text for ref in node.provenance if ref.evidence_text],
+        },
+    )
+
+
+def sync_description_reviews(graph: CanonicalGraph, items: list[ReviewItem]) -> list[ReviewItem]:
+    """Make the description items match the graph: add the missing ones and drop undecided ones
+    whose text is gone. Items that already have a decision are kept."""
+    decided = {ReviewStatus.APPROVED, ReviewStatus.REJECTED}
+    undecided = {
+        (node.canonical_id, node.description): node
+        for node in graph.nodes if node.description and node.review_status not in decided
+    }
+    result = [
+        item for item in items
+        if item.category != DESCRIPTION_CATEGORY or item.status in decided
+        or (item.target_id, item.payload["description"]) in undecided
+    ]
+    seen = {(item.target_id, item.payload["description"])
+            for item in result if item.category == DESCRIPTION_CATEGORY}
+    return result + [
+        description_review_item(node) for key, node in undecided.items() if key not in seen
+    ]
+
+
+def sync_link_reviews(graph: CanonicalGraph, items: list[ReviewItem]) -> list[ReviewItem]:
+    """Make the link items in a review queue match the graph, after links changed.
+
+    Adds what is missing for undecided links, refreshes the category and the copy of the link
+    in pending items, and drops pending warnings that no longer apply. Items that already have
+    a decision are left alone, and nothing is approved or rejected.
+    """
+    decided = {ReviewStatus.APPROVED, ReviewStatus.REJECTED}
+    edges = {edge.canonical_id: edge for edge in graph.relationships + graph.candidate_relationships}
+    candidate_ids = {edge.canonical_id for edge in graph.candidate_relationships}
+    reviews = {
+        item.review_id: item for item in (
+            link_review_item(edge, candidate=link_id in candidate_ids)
+            for link_id, edge in edges.items() if edge.review_status not in decided
+        )
+    }
+    warnings = {item.review_id: item for item in link_warnings(list(edges.values()))}
+
+    result = []
+    for item in items:
+        if item.status not in decided:
+            if item.category in {"contradictory_relationships", "missing_evidence"}:
+                if item.review_id not in warnings:
+                    continue
+                item = item.model_copy(update={"payload": warnings[item.review_id].payload})
+            elif item.review_id in reviews:
+                fresh = reviews[item.review_id]
+                item = item.model_copy(update={"category": fresh.category, "payload": fresh.payload})
+        result.append(item)
+
+    def still_open(warning: ReviewItem) -> bool:
+        links = [edges[i] for i in warning.payload.get("relationship_ids", [warning.target_id])]
+        if warning.category == "missing_evidence":
+            return links[0].review_status not in decided
+        return all(link.review_status != ReviewStatus.REJECTED for link in links)
+
+    seen = {item.review_id for item in result}
+    missing = [*reviews.values(), *filter(still_open, warnings.values())]
+    return result + [item for item in missing if item.review_id not in seen]
 
 
 def fold_edge(existing: CanonicalRelationship, edge: CanonicalRelationship) -> None:

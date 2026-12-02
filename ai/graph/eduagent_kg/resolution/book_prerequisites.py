@@ -35,6 +35,7 @@ from eduagent_kg.schemas.graph import CanonicalEntity, CanonicalGraph, Canonical
 from eduagent_kg.schemas.review import ReviewItem, ReviewQueue
 
 from .embedding_dedup import Embedder, _cosine_matrix, default_embedder
+from .loops import break_loops
 from .twins import fix_twin_links
 
 PROMPT_VERSION = "book-prerequisites-v2"
@@ -348,6 +349,11 @@ def main(argv: list[str] | None = None) -> int:
     new_graph, new_queue, twins = fix_twin_links(new_graph, new_queue)
     print(f"Twin links: {len(twins.turned_into_uses)} skill->own-concept prerequisites turned into USES, "
           f"{len(twins.sent_to_merge_review)} near-duplicate pairs sent to merge review")
+    # Last, because fixing the twins can already remove a loop.
+    new_graph, new_queue, moved = break_loops(new_graph, new_queue)
+    print(f"Loops: {len(moved)} links moved to review")
+    for line in moved:
+        print(f"  {line}")
     write_json_atomic(args.run_dir / f"canonical-graph{args.output_suffix}.json", new_graph.model_dump(mode="json"))
     write_json_atomic(args.run_dir / f"review-queue{args.output_suffix}.json", new_queue.model_dump(mode="json"))
     write_json_atomic(args.run_dir / f"prerequisites-report{args.output_suffix}.json", report.__dict__)

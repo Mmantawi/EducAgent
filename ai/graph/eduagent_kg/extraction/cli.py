@@ -48,6 +48,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--gleanings", type=int, default=1,
                         help="Extra 'what did you miss?' rounds per section (GraphRAG); 0 disables")
     parser.add_argument("--max-sections", type=int, help="Only the first N sections (for a quick test)")
+    parser.add_argument("--section-ids", nargs="+", help="Only these sections")
     parser.add_argument("--no-structured-output", action="store_true",
                         help="For servers without JSON-schema support")
     parser.add_argument("--force", action="store_true", help="Ignore cached results")
@@ -65,7 +66,10 @@ def main(argv: list[str] | None = None) -> int:
     report = ExtractionRunner(
         provider, args.output, max_concurrency=args.concurrency,
         rate_limit_per_minute=0, max_retries=settings.extraction_max_retries,
-    ).run(textbook_path, max_sections=args.max_sections, force=args.force)
+    ).run(
+        textbook_path, max_sections=args.max_sections, force=args.force,
+        section_ids=set(args.section_ids) if args.section_ids else None,
+    )
     (args.output / "extraction-report.json").write_text(report.model_dump_json(indent=2), encoding="utf-8")
     failed = [result for result in report.results if result.status != "succeeded"]
     print(f"{len(report.results) - len(failed)}/{len(report.results)} sections succeeded")

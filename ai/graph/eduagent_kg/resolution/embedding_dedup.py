@@ -5,7 +5,7 @@ Each lesson is extracted on its own, so the same idea comes back under several n
 This pass embeds every Concept and Skill once, then:
 
 - pairs at or above ``auto_threshold`` are merged automatically, unless a guard says
-  they are different (different numbers, opposite operations, reversed conversions,
+  they are different (different numbers, operations or measurements, reversed conversions,
   or the model already linked them as distinct, e.g. A PREREQUISITE_FOR B);
 - pairs between ``review_threshold`` and ``auto_threshold`` go to the review queue as
   ``embedding_merge_candidate`` items, which ``apply_review_decisions`` can merge.
@@ -27,9 +27,11 @@ from typing import Protocol
 from eduagent_kg.console import configure_utf8_stdout
 from eduagent_kg.files import write_json_atomic
 from eduagent_kg.ids import make_relationship_id
-from eduagent_kg.ontology import LEARNING_NODES, SYMMETRIC_RELATIONSHIPS
-from eduagent_kg.resolution.merger import fold_edge, fold_inferred_into_quoted
-from eduagent_kg.schemas.enums import RelationshipType
+from eduagent_kg.ontology import LEARNING_NODES, MERGEABLE_NODES, SYMMETRIC_RELATIONSHIPS
+from eduagent_kg.resolution.merger import (
+    fold_edge, fold_inferred_into_quoted, sync_description_reviews, sync_link_reviews,
+)
+from eduagent_kg.schemas.enums import RelationshipType, ReviewStatus
 from eduagent_kg.schemas.graph import CanonicalEntity, CanonicalGraph, CanonicalRelationship
 from eduagent_kg.schemas.review import ReviewItem, ReviewQueue
 
@@ -40,19 +42,31 @@ DISTINCT_LINKS = frozenset({
     RelationshipType.PREREQUISITE_FOR, RelationshipType.IS_A, RelationshipType.COMPONENT_OF,
     RelationshipType.INVERSE_OF, RelationshipType.CONTRASTS_WITH,
 })
-# Opposite operations: "Add ..." vs "Subtract ..." or vs "Add and subtract ...".
-# A name that mentions neither side ("Find a remainder") is not blocked.
-OPPOSITES = [
-    ({"add", "addition", "adding", "sum"}, {"subtract", "subtraction", "subtracting", "difference"}),
-    ({"multiply", "multiplication", "multiplying", "product"}, {"divide", "division", "dividing", "quotient"}),
-    ({"more", "greater", "larger", "bigger", "increase"}, {"less", "fewer", "smaller", "decrease"}),
-]
+# Two names that each mention something from the same list must mention the same things:
+# "Add ..." differs from "Subtract ...", "Multiply ..." and "Add and subtract ...". A name that
+# mentions none of them ("Find a remainder") is not blocked.
+ALTERNATIVES = {
+    "different operations": [
+        {"add", "addition", "adding", "sum"},
+        {"subtract", "subtraction", "subtracting", "difference"},
+        {"multiply", "multiplication", "multiplying", "product"},
+        {"divide", "division", "dividing", "quotient"},
+    ],
+    "opposite comparisons": [
+        {"more", "greater", "larger", "bigger", "increase"},
+        {"less", "fewer", "smaller", "decrease"},
+    ],
+    # Not "time": _words() also turns "times" ("3 times as many") into it.
+    "different measurements": [
+        {"length"}, {"mass", "weight"}, {"capacity", "volume"}, {"perimeter"},
+    ],
+}
 # Qualifiers that must appear in both names or in neither ("with borrowing" vs "with borrowing
 # mentally"; "shift left" vs "shift right"; "multiplier" vs "multiplicand").
 QUALIFIERS = [
     {"mental", "mentally"}, {"vertical", "vertically", "written"}, {"left"}, {"right"},
     {"multiplier"}, {"multiplicand"}, {"dividend"}, {"divisor"}, {"even"}, {"odd"},
-    {"same"}, {"different"},
+    {"same"}, {"different"}, {"like"},
 ]
 # Number words count as numbers; "zeros" (numbers that contain zeros) is not "zero".
 NUMBER_WORDS = {
@@ -133,11 +147,10 @@ def block_reason(a: CanonicalEntity, b: CanonicalEntity) -> str | None:
     sa, sb = set(wa), set(wb)
     if _numbers(sa) != _numbers(sb):
         return "different numbers"
-    for left, right in OPPOSITES:
-        sides_a = {side for side, words in (("l", left), ("r", right)) if sa & words}
-        sides_b = {side for side, words in (("l", left), ("r", right)) if sb & words}
-        if sides_a and sides_b and sides_a != sides_b:
-            return "opposite operations"
+    for reason, groups in ALTERNATIVES.items():
+        used_a, used_b = ([bool(words & group) for group in groups] for words in (sa, sb))
+        if any(used_a) and any(used_b) and used_a != used_b:
+            return reason
     for qualifier in QUALIFIERS:
         if bool(sa & qualifier) != bool(sb & qualifier):
             return f"only one says '{sorted(qualifier)[0]}'"
@@ -221,7 +234,7 @@ def find_duplicates(
 
     result = []
     for members in groups.values():
-        nodes = sorted((knowledge[m] for m in members), key=_survivor_rank)
+        nodes = sorted((knowledge[m] for m in members), key=survivor_rank)
         result.append([n.canonical_id for n in nodes])
         best = max(float(scores[x, y]) for x in members for y in members if x < y)
         report.merged.append({
@@ -231,7 +244,7 @@ def find_duplicates(
     return result, report
 
 
-def _survivor_rank(node: CanonicalEntity):
+def survivor_rank(node: CanonicalEntity):
     """Keep the node taught in the most places; then the shorter, plainer name."""
     return (-len(node.provenance), len(node.name), node.name)
 
@@ -247,8 +260,7 @@ def merge_groups(graph: CanonicalGraph, groups: list[list[str]]) -> CanonicalGra
         survivor.aliases = sorted(set(survivor.aliases + removed.aliases + [removed.name]) - {survivor.name})
         survivor.source_local_ids = sorted(set(survivor.source_local_ids + removed.source_local_ids))
         survivor.provenance = list({p.source_ref_id: p for p in survivor.provenance + removed.provenance}.values())
-        if not survivor.description and removed.description:
-            survivor.description = removed.description
+        _keep_description(survivor, removed)
     graph.nodes = [n for n in graph.nodes if n.canonical_id not in redirect]
     relationships = _remap(graph.relationships, redirect, nodes)
     candidates = _remap(graph.candidate_relationships, redirect, nodes)
@@ -258,22 +270,45 @@ def merge_groups(graph: CanonicalGraph, groups: list[list[str]]) -> CanonicalGra
     return graph
 
 
+def _keep_description(survivor: CanonicalEntity, removed: CanonicalEntity) -> None:
+    """Keep the survivor's description, unless only the removed node's was approved. A
+    description always keeps its own review status."""
+    if removed.description and (
+        not survivor.description
+        or (removed.review_status == ReviewStatus.APPROVED
+            and survivor.review_status != ReviewStatus.APPROVED)
+        or (removed.description == survivor.description
+            and survivor.review_status == ReviewStatus.UNREVIEWED)
+    ):
+        survivor.description = removed.description
+        survivor.review_status = removed.review_status
+
+
+def redirected_key(edge: CanonicalRelationship, redirect: dict[str, str]) -> tuple | None:
+    """(type, source, target) of a link after a merge, or None if it would link a node to itself.
+    Links with the same key become one link."""
+    source = redirect.get(edge.source_canonical_id, edge.source_canonical_id)
+    target = redirect.get(edge.target_canonical_id, edge.target_canonical_id)
+    if source == target:
+        return None
+    if edge.relationship_type in SYMMETRIC_RELATIONSHIPS and target < source:
+        source, target = target, source
+    return edge.relationship_type, source, target
+
+
 def _remap(edges, redirect: dict[str, str], nodes) -> dict[tuple, CanonicalRelationship]:
     merged: dict[tuple, CanonicalRelationship] = {}
     for edge in edges:
-        source = redirect.get(edge.source_canonical_id, edge.source_canonical_id)
-        target = redirect.get(edge.target_canonical_id, edge.target_canonical_id)
-        if source == target:
+        key = redirected_key(edge, redirect)
+        if key is None:
             continue
-        if edge.relationship_type in SYMMETRIC_RELATIONSHIPS and target < source:
-            source, target = target, source
+        _, source, target = key
         if (source, target) != (edge.source_canonical_id, edge.target_canonical_id):
             edge = edge.model_copy(update={
                 "source_canonical_id": source, "target_canonical_id": target,
                 "source_type": nodes[source].node_type, "target_type": nodes[target].node_type,
                 "canonical_id": make_relationship_id(edge.relationship_type.value, source, target),
             })
-        key = (edge.relationship_type, source, target)
         if key in merged:
             fold_edge(merged[key], edge)
         else:
@@ -281,29 +316,71 @@ def _remap(edges, redirect: dict[str, str], nodes) -> dict[tuple, CanonicalRelat
     return merged
 
 
-def update_queue(queue: ReviewQueue, graph: CanonicalGraph, report: DedupReport) -> ReviewQueue:
-    """Drop review items that point at removed nodes or links; add the borderline merge pairs."""
+def update_queue(
+    queue: ReviewQueue, graph: CanonicalGraph, report: DedupReport,
+    groups: list[list[str]] | tuple = (),
+) -> ReviewQueue:
+    """Make the queue match the merged graph. ``groups`` are the merges that were made.
+
+    Adds the borderline merge pairs. A pair with a node that was merged away now points at the
+    node that was kept. Drops other items that point at removed nodes or links, and any that
+    suggest merging textbook sections. A merge gives links new ids, so their items are dropped
+    too; ``sync_link_reviews`` adds them back under the new ids.
+    """
+    redirect = {removed: group[0] for group in groups for removed in group[1:]}
+    names = {n.canonical_id: n.name for n in graph.nodes}
     ids = {n.canonical_id for n in graph.nodes}
+    structure_ids = {n.canonical_id for n in graph.nodes if n.node_type not in MERGEABLE_NODES}
     ids |= {e.canonical_id for e in list(graph.relationships) + list(graph.candidate_relationships)}
     candidate_ids = {e.canonical_id for e in graph.candidate_relationships}
-    kept = [item for item in queue.items
+    kept = [item for item in (_move_pair(item, redirect) for item in queue.items)
             if all(part in ids for part in item.target_id.split("|"))
+            and not (item.category.endswith("merge_candidate")
+                     and structure_ids & set(item.target_id.split("|")))
             and not (item.category == "inferred_prerequisite" and item.target_id not in candidate_ids)]
+    # Two pairs can become the same pair after a merge.
+    kept = list({item.review_id: item for item in reversed(kept)}.values())[::-1]
     seen = {item.review_id for item in kept}
-    for pair in report.candidates:
-        left, right = sorted((pair["left_id"], pair["right_id"]))
-        if left not in ids or right not in ids:
-            continue
+
+    def was_moved(pair: dict) -> bool:
+        return pair["left_id"] in redirect or pair["right_id"] in redirect
+
+    for pair in sorted(report.candidates, key=was_moved):
+        left, right = sorted(redirect.get(i, i) for i in (pair["left_id"], pair["right_id"]))
+        if left == right:
+            continue  # both ended up in the same node
         review_id = f"review:merge:{left}:{right}"
         if review_id in seen:
             continue
         seen.add(review_id)
         kept.append(ReviewItem(
             review_id=review_id, category=MERGE_CATEGORY, target_id=f"{left}|{right}",
-            reason=f"Embedding similarity {pair['score']}: '{pair['left']}' vs '{pair['right']}'. Same idea?",
+            reason=(
+                f"Embedding similarity {pair['score']}: '{pair['left']}' vs '{pair['right']}'. "
+                + (f"After a merge, this is now '{names[left]}' vs '{names[right]}'. "
+                   if was_moved(pair) else "")
+                + "Same idea?"
+            ),
             payload={"left_canonical_id": left, "right_canonical_id": right, "score": pair["score"]},
         ))
-    return queue.model_copy(update={"items": kept})
+    return queue.model_copy(update={
+        "items": sync_description_reviews(graph, sync_link_reviews(graph, kept))
+    })
+
+
+def _move_pair(item: ReviewItem, redirect: dict[str, str]) -> ReviewItem:
+    """Point an undecided merge pair at the nodes that were kept."""
+    old = item.target_id.split("|")
+    if (not item.category.endswith("merge_candidate") or not redirect.keys() & set(old)
+            or item.status in {ReviewStatus.APPROVED, ReviewStatus.REJECTED}):
+        return item
+    left, right = sorted(redirect.get(node_id, node_id) for node_id in old)
+    if left == right:
+        return item  # both ended up in the same node, so update_queue drops it
+    return item.model_copy(update={
+        "review_id": f"review:merge:{left}:{right}", "target_id": f"{left}|{right}",
+        "payload": {**item.payload, "left_canonical_id": left, "right_canonical_id": right},
+    })
 
 
 def deduplicate(
@@ -311,7 +388,7 @@ def deduplicate(
 ) -> tuple[CanonicalGraph, ReviewQueue, DedupReport]:
     groups, report = find_duplicates(graph, embedder, **thresholds)
     merged = merge_groups(graph, groups)
-    return merged, update_queue(queue, merged, report), report
+    return merged, update_queue(queue, merged, report, groups), report
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -341,7 +418,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Concepts/skills: {before} -> {after} ({len(report.merged)} groups merged)")
     for m in report.merged:
         print(f"  MERGED {m['survivor']!r} <- {m['removed']} ({m['score']})")
-    print(f"{len(report.candidates)} borderline pairs sent to review; {len(report.blocked)} blocked by guards")
+    # Not len(report.candidates): some become the same pair after a merge.
+    pairs = sum(item.category.endswith("merge_candidate") for item in new_queue.items)
+    print(f"{pairs} merge pairs to review; {len(report.blocked)} blocked by guards")
     for b in report.blocked[:20]:
         print(f"  BLOCKED {b['left']!r} / {b['right']!r} ({b['score']}): {b['reason']}")
     return 0
