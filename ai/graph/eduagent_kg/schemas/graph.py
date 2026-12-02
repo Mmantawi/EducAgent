@@ -19,7 +19,9 @@ class CanonicalEntity(CurriculumMetadata):
     attributes: dict[str, str | int | float | bool | None] = Field(default_factory=dict)
     source_local_ids: list[str] = Field(default_factory=list)
     provenance: list[SourceReference] = Field(min_length=1)
-    review_status: ReviewStatus = ReviewStatus.UNREVIEWED
+    review_status: ReviewStatus = Field(
+        default=ReviewStatus.UNREVIEWED, description="Whether a person approved the description"
+    )
 
 
 class CanonicalRelationship(ContractModel):

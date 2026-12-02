@@ -9,7 +9,7 @@ from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
 from eduagent_kg.parsing.base import DocumentParser, ParserError
-from eduagent_kg.parsing.splitter import HierarchicalSectionSplitter
+from eduagent_kg.parsing.split import split_sections
 from eduagent_kg.schemas.documents import ParsedDocument, StructuredTextbook
 from eduagent_kg.schemas.enums import IngestionStatus
 from eduagent_kg.schemas.ingestion import IngestionManifest
@@ -29,7 +29,6 @@ class IngestionService:
     def __init__(self, parser: DocumentParser, output_root: Path) -> None:
         self.parser = parser
         self.output_root = output_root
-        self.splitter = HierarchicalSectionSplitter()
 
     def ingest(
         self, pdf_path: Path, *, document_id: str, book_id: str, title: str, grade: int,
@@ -84,7 +83,7 @@ class IngestionService:
                     and (artifacts_dir / "middle.json").is_file()
                 ),
             )
-            sections = self.splitter.split(parsed)
+            sections = split_sections(parsed)
             warnings = [warning for section in sections for warning in section.warnings]
             textbook = StructuredTextbook(
                 document_id=document_id, book_id=book_id, title=title, grade=grade,

@@ -117,4 +117,4 @@ It fails if agreement is below 98% or if any correct answer is marked wrong.
 
 - **Input:** `JudgeInput` holds the student message, tutor reply, allowed rung, grade, language, retrieved and cited pages, and the final answer with its source when known.
 - **Output:** `JudgeVerdict` holds the outcome (`pass`, `regenerate` or `fallback`), the layer that decided, the failed checks and a reason.
-- **Citations:** these use `(source, page)` to match the output of `retrieve_pages` in `ai/CurriculumRAG.ipynb`.
+- **Citations:** these use `(source, page)` to match the output of `CurriculumRetriever.retrieve_pages()` in `ai/rag/search.py`. Each result is a whole lesson section, and `page` is its first page.

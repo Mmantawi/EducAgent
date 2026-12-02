@@ -50,7 +50,7 @@ save_event(result.record())                 # no child or reply text by default
 - **Citations as data:** `Draft.cited_pages`, not page numbers written inside the reply text.
 - **The rung chosen by the policy** for this turn.
 - **The final answer and its source** when the problem has one. Without it, the leak check can't run.
-- **The retrieved pages**, including their text. `pages_from_retrieval()` accepts `retrieve_pages()` output (`source`, `page`, `similarity`, `text`). It keeps the first copy of each page and rejects results that have no text.
+- **The retrieved pages**, including their text. `pages_from_retrieval()` accepts the output of `CurriculumRetriever.retrieve_pages()` in `ai/rag` (it uses `source`, `page` and `text`). It keeps the first copy of each page and rejects results that have no text.
 
 ## Time per turn
 

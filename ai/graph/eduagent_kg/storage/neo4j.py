@@ -54,12 +54,13 @@ class Neo4jGraphStore:
             self.driver.execute_query(statement, database_=self.database)
 
     def import_graph(self, graph: CanonicalGraph, *, include_unreviewed: bool = False) -> ImportStatistics:
-        """Import nodes and approved relationships.
+        """Import nodes, approved relationships and approved descriptions. Other nodes are
+        imported without their description.
 
         include_unreviewed=True is a preview for exploring the graph before review: every
-        relationship (unreviewed and candidate too) is written with its ``review_status``, so
-        anything that must rely on reviewed knowledge has to filter
-        ``WHERE r.review_status = 'approved'``. Never use it for the graph the tutor serves.
+        relationship and description is written. Links and nodes both have a ``review_status``
+        (a node's is about its description), so anything that must rely on reviewed knowledge
+        has to filter on ``review_status = 'approved'``. Never use it for the graph the tutor serves.
         """
         report = GraphValidator().validate(graph)
         if not report.is_valid:
@@ -101,7 +102,9 @@ class Neo4jGraphStore:
         )
         nodes_by_type: dict[NodeType, list[dict]] = defaultdict(list)
         for node in graph.nodes:
-            nodes_by_type[node.node_type].append(_node_row(node, graph.graph_id))
+            nodes_by_type[node.node_type].append(
+                _node_row(node, graph.graph_id, include_unreviewed)
+            )
         for node_type, rows in nodes_by_type.items():
             label = NODE_LABELS[node_type]
             query = f"""
@@ -130,14 +133,16 @@ class Neo4jGraphStore:
         )
 
 
-def _node_row(node, graph_id: str) -> dict:
+def _node_row(node, graph_id: str, include_unreviewed: bool) -> dict:
     attributes = dict(node.attributes)
+    # Null also removes a description that an earlier import wrote.
+    show = include_unreviewed or node.review_status == ReviewStatus.APPROVED
     return {
         "canonical_id": node.canonical_id,
         "properties": {
             "canonical_id": node.canonical_id, "node_type": node.node_type.value,
             "name": node.name, "normalized_name": node.normalized_name,
-            "description": node.description, "aliases": node.aliases,
+            "description": node.description if show else None, "aliases": node.aliases,
             "subject": node.subject, "grade": node.grade,
             "original_language": node.original_language,
             "review_status": node.review_status.value,
