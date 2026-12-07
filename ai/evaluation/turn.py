@@ -121,6 +121,7 @@ class TurnResult:
             "language": self.context.language.value,
             "grade": self.context.grade,
             "allowed_rung": self.context.allowed_rung,
+            "answer_source": self.context.answer_source.value if self.context.answer_source else None,
             "used_fallback": self.used_fallback,
             "error": self.error,
             "seconds": round(self.seconds, 3),

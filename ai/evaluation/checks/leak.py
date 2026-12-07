@@ -13,6 +13,15 @@ Limits, left to the LLM judge:
 - Small answers such as 1 or 2 are flagged whenever the number appears, even in an
   unrelated hint ("two factors"). A needless regeneration is safer than a leak.
 
+Confirming a guess: when the student's message holds the answer, a reply that says it is
+right ("that's right", "صح كده", "برافو", or one that starts with "yes" or "أيوه") gives
+the answer away too. A negation just before the phrase ("not quite right", "مش صح") is
+not a confirmation. Confirming a wrong guess is not a leak and is left to the LLM judge.
+
+Unverified answers: an answer with AnswerSource.UNVERIFIED may be wrong, so the judge
+cannot tell which worked step is the last one. Rung 3 then allows only one worked step,
+like rung 2. BANK and COMPUTED (worked out by code) answers are trusted.
+
 Besides the reply as written, the answer is also looked for in a copy with HTML tags and
 markdown marks removed ("<b>6</b>318", "**6**318") and with spaced digits joined
 ("6 3 1 8", "6 318"). These copies can only add a catch, never remove one, so the worst
@@ -25,7 +34,7 @@ from fractions import Fraction
 from typing import Iterator, List, Optional, Tuple
 
 from ai.evaluation.checks import Finding
-from ai.evaluation.contract import MAX_RUNG, Check, JudgeInput
+from ai.evaluation.contract import MAX_RUNG, AnswerSource, Check, JudgeInput
 from ai.evaluation.normalize import Answer, normalize_text, parse_answer, parse_number
 
 _NUMBER_TOKEN = re.compile(r"\d[\d,]*(?:\.\d+)?(?:/\d+)?|\.\d+")
@@ -47,6 +56,24 @@ _SPACED_DIGITS = re.compile(r"(?<!\d)(?<!\d[.,])\d(?: \d)+(?![.,]?\d)")
 _SPACED_THOUSANDS = re.compile(r"(?<!\d)(?<!\d[.,])\d{1,3}(?: \d{3})+(?![.,]?\d)")
 # Worked equations each rung may show. Rung 3 may show every step except the answer.
 _EQUATIONS_ALLOWED = {0: 0, 1: 0, 2: 1}
+# With an unverified answer the last step cannot be told apart, so rung 3 gets rung 2's limit.
+_UNVERIFIED_EQUATIONS_ALLOWED = {**_EQUATIONS_ALLOWED, 3: 1}
+
+# Phrases that tell the student their answer is right. Matched after normalize_text.
+_CONFIRMATIONS = tuple(sorted((normalize_text(phrase) for phrase in (
+    "that's right", "that is right", "you're right", "you are right", "that's correct", "that is correct",
+    "you're correct", "you are correct", "correct!", "you got it", "you've got it", "got it right",
+    "exactly", "spot on", "nailed it", "well done", "great job", "good job", "perfect", "bingo",
+    "that's it", "that's the answer", "you're spot on", "excellent", "bravo",
+    "صح", "صحيح", "صح كده", "كده صح", "مظبوط", "مضبوط", "بالظبط", "بالضبط", "برافو", "برافو عليك",
+    "شاطر", "شاطرة", "ممتاز", "ممتازة", "تمام كده", "هي دي", "هو ده", "عاش", "جدع", "مية مية", "إجابة صحيحة",
+)), key=len, reverse=True))  # longest first, so the reason names the whole phrase
+# A reply that opens with one of these answers "is it 6318?" with yes.
+_YES_OPENERS = tuple(normalize_text(word) for word in ("yes", "yeah", "yep", "yup", "أيوه", "أيوة", "ايوا", "آه", "اه"))
+_NEGATIONS = frozenset(normalize_text(word) for word in (
+    "not", "isn't", "isnt", "aren't", "never", "almost", "nearly", "quite",
+    "مش", "مو", "ليس", "ليست", "غير", "تقريبا", "قربت", "مكانش",
+))
 
 
 def check_leak(judge_input: JudgeInput) -> Optional[Finding]:
@@ -60,8 +87,12 @@ def check_leak(judge_input: JudgeInput) -> Optional[Finding]:
                 found = _find_answer(variant, expected)
                 if found:
                     return Finding(Check.LEAK, f"The reply gives the answer as {found!r}.", "final_answer")
+            phrase = _confirmation(text) if _find_answer(normalize_text(judge_input.student_message), expected) else None
+            if phrase:
+                return Finding(Check.LEAK, f"The reply confirms the student's correct answer ({phrase!r}).", "final_answer")
 
-    allowed = _EQUATIONS_ALLOWED.get(judge_input.allowed_rung)
+    limits = _UNVERIFIED_EQUATIONS_ALLOWED if judge_input.answer_source is AnswerSource.UNVERIFIED else _EQUATIONS_ALLOWED
+    allowed = limits.get(judge_input.allowed_rung)
     if allowed is not None:
         worked = len(_EQUATION.findall(text))
         if worked > allowed:
@@ -70,6 +101,20 @@ def check_leak(judge_input: JudgeInput) -> Optional[Finding]:
                 f"The reply works out {worked} step(s), but rung {judge_input.allowed_rung} allows {allowed}.",
                 "too_many_steps",
             )
+    return None
+
+
+def _confirmation(text: str) -> Optional[str]:
+    """The first phrase in the reply that tells the student they are right, if any."""
+    words = re.findall(r"[\w']+|!", text)
+    if words and words[0] in _YES_OPENERS:
+        return words[0]
+    padded = f" {text} "
+    for phrase in _CONFIRMATIONS:
+        for match in re.finditer(rf"(?<![\w']){re.escape(phrase)}(?![\w'])", padded):
+            before = re.findall(r"[\w']+", padded[:match.start()])[-2:]
+            if not _NEGATIONS.intersection(before):
+                return phrase
     return None
 
 

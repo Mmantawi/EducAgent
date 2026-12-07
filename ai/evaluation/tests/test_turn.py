@@ -123,6 +123,7 @@ class RecordTests(unittest.TestCase):
         for secret in ("58 x 42", GOOD, "2,436", "2436"):
             self.assertNotIn(secret, text)
         self.assertEqual(result.record()["attempts"][0]["failed_checks"], ["leak"])
+        self.assertEqual(result.record()["answer_source"], "bank")
 
     def test_record_with_text_on_request(self):
         record = review_turn(FakeTutor(LEAK, GOOD), make_context(), code_judge.judge).record(include_text=True)

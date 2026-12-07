@@ -70,7 +70,7 @@ Score the code layer on the `dev` cases:
 python -m ai.evaluation.offline.run_judge_eval data/samples/judge_cases.json --judge ai.evaluation.code_judge:judge
 ```
 
-What code cannot do, and the LLM judge will: grounding, Egyptian Arabic versus formal Arabic, leaks described without the value, worked steps written without an equals sign, and tone beyond a short list of phrases. The leak check also flags a small answer such as 1 whenever that number appears, because a needless regeneration is safer than a leak. It also looks for the answer with HTML or markdown removed (`<b>6</b>318`, `**6**318`), with spaced digits joined (`6 3 1 8`, `6 318`), and with invisible characters such as zero-width spaces removed.
+What code cannot do, and the LLM judge will: grounding, Egyptian Arabic versus formal Arabic, leaks described without the value, worked steps written without an equals sign, and tone beyond a short list of phrases. The leak check also flags a small answer such as 1 whenever that number appears, because a needless regeneration is safer than a leak. When the student's message holds the right answer, a reply that confirms it ("that's right", "صح كده", "برافو", or a reply that opens with "yes" or "أيوه") is a `final_answer` leak, unless a negation comes just before ("not quite right", "مش صح"). Confirming a wrong guess is left to the LLM. It also looks for the answer with HTML or markdown removed (`<b>6</b>318`, `**6**318`), with spaced digits joined (`6 3 1 8`, `6 318`), and with invisible characters such as zero-width spaces removed.
 
 ## LLM layer
 
@@ -107,6 +107,18 @@ export LLM_PROVIDER=ollama LLM_MODEL=qwen3:8b
 LLM_THINKING=off python -m ai.evaluation.offline.run_judge_eval data/samples/judge_cases.json --judge ai.evaluation.judge:env_judge
 LLM_THINKING=on  python -m ai.evaluation.offline.run_judge_eval data/samples/judge_cases.json --judge ai.evaluation.judge:env_judge
 ```
+
+## Answer source
+
+`answer_source` says how far the final answer can be trusted:
+
+| Source | Meaning | How the judge treats it |
+|---|---|---|
+| `bank` | From the answer bank | Trusted |
+| `computed` | Worked out by code, such as a calculator | Trusted |
+| `unverified` | Not checked, for example written by the tutor model | May be wrong. Rung 3 allows only one worked step, like rung 2, because the last step cannot be told apart. The LLM is told the answer may be wrong and flags any final result to the whole problem. |
+
+Turn records log the source, so unverified turns can be reviewed apart.
 
 ## Checking answers
 

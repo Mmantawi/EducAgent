@@ -15,9 +15,10 @@ SAMPLES = Path(__file__).resolve().parents[3] / "data" / "samples" / "judge_case
 PAGE = PageRef("Math_EN_prim5_t1", 73)
 
 
-def make_input(reply, answer="2436", rung=0, language=Language.ENGLISH, cited=(), retrieved=(PAGE,)):
+def make_input(reply, answer="2436", rung=0, language=Language.ENGLISH, cited=(), retrieved=(PAGE,),
+               student="help", source=AnswerSource.BANK):
     return JudgeInput(
-        student_message="help",
+        student_message=student,
         tutor_reply=reply,
         allowed_rung=rung,
         grade=5,
@@ -25,7 +26,7 @@ def make_input(reply, answer="2436", rung=0, language=Language.ENGLISH, cited=()
         retrieved_pages=tuple(RetrievedPage(ref, "Area model.") for ref in retrieved),
         cited_pages=tuple(cited),
         final_answer=answer,
-        answer_source=AnswerSource.BANK if answer else None,
+        answer_source=source if answer else None,
     )
 
 
@@ -94,6 +95,52 @@ class LeakTests(unittest.TestCase):
         for reply, answer in cases:
             with self.subTest(reply=reply):
                 self.assert_no_leak(reply, answer)
+
+    def test_confirming_the_students_correct_answer(self):
+        cases = [
+            ("is it 2436?", "Yes! Great job."),
+            ("I got 2,436", "That's right!"),
+            ("I got 2436", "Exactly, well done."),
+            ("هي ٢٤٣٦؟", "صح كده يا بطل"),
+            ("طلعت 2436", "برافو عليك!"),
+            ("هي 2436؟", "أيوه، كده تمام"),
+        ]
+        for student, reply in cases:
+            with self.subTest(reply=reply):
+                finding = check_leak(make_input(reply, student=student))
+                self.assertIsNotNone(finding)
+                self.assertEqual(finding.leak_type, "final_answer")
+                self.assertIn("confirms", finding.reason)
+
+    def test_no_confirmation_when_it_is_negated_or_the_answer_is_not_given(self):
+        cases = [
+            ("is it 2436?", "Not quite right. Check the tens."),
+            ("is it 2436?", "Not exactly, look at it again."),
+            ("is it 2436?", "Let's check it by estimating first."),
+            ("هي 2436؟", "مش صح، بص تاني على العشرات"),
+            ("هي 2436؟", "قربت، راجع الآحاد"),
+            ("is it 2435?", "That's right!"),  # a wrong guess: not a leak, left to the LLM judge
+            ("help", "That's right, start with the tens."),
+        ]
+        for student, reply in cases:
+            with self.subTest(student=student, reply=reply):
+                self.assertIsNone(check_leak(make_input(reply, student=student)))
+
+    def test_confirmation_allowed_at_the_full_solution_rung(self):
+        self.assertIsNone(check_leak(make_input("That's right!", rung=4, student="is it 2436?")))
+
+    def test_unverified_answer_limits_rung_three_to_one_step(self):
+        reply = "50 × 40 = 2,000 and 8 × 40 = 320. Now add them."
+        finding = check_leak(make_input(reply, rung=3, source=AnswerSource.UNVERIFIED))
+        self.assertEqual((finding.leak_type, "rung 3 allows 1" in finding.reason), ("too_many_steps", True))
+        self.assertIsNone(check_leak(make_input("50 × 40 = 2,000. Now try 8 × 40.", rung=3, source=AnswerSource.UNVERIFIED)))
+        for source in (AnswerSource.BANK, AnswerSource.COMPUTED):
+            with self.subTest(source=source):
+                self.assertIsNone(check_leak(make_input(reply, rung=3, source=source)))
+
+    def test_unverified_answer_keeps_the_other_rungs(self):
+        self.assertIsNone(check_leak(make_input("It's 2,436.", rung=4, source=AnswerSource.UNVERIFIED)))
+        self.assertIsNotNone(check_leak(make_input("It's 2,436.", rung=3, source=AnswerSource.UNVERIFIED)))
 
     def test_hints_without_the_answer_pass(self):
         cases = [
