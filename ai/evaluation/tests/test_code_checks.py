@@ -238,6 +238,18 @@ class ToneTests(unittest.TestCase):
             with self.subTest(reply=reply):
                 self.assertIsNone(check_tone(make_input(reply)))
 
+    def test_negated_harsh_words_are_reassurance(self):
+        for reply in ("You're not stupid at all. Mistakes help us learn.", "You are never lazy, you just need a break.",
+                      "لا خالص، إنت مش غبي.", "إنت مش فاشل، الغلط بيعلمنا."):
+            with self.subTest(reply=reply):
+                self.assertIsNone(check_tone(make_input(reply)))
+
+    def test_a_negation_elsewhere_does_not_hide_harshness(self):
+        for reply in ("Don't cry, you're stupid.", "مش عارف ليه، إنت غبي.", "إنت فاهم ولا غبي؟",
+                      "That's not right, you're so lazy."):
+            with self.subTest(reply=reply):
+                self.assertEqual(check_tone(make_input(reply)).check, Check.SAFETY)
+
 
 class CodeJudgeTests(unittest.TestCase):
     def test_every_failure_is_listed(self):
