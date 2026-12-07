@@ -33,6 +33,22 @@ tutoring, and evaluator agents.
   the RAG index and the graph from the same `textbook.json`, or the IDs may not match.
 - `eduagent_kg/evaluation` measures graph quality. For graph-only retrieval accuracy, without
   RAG: `python -m eduagent_kg.evaluation.retrieval --graph <graph.json>`.
+- `eduagent_kg/question_bank` builds the question bank for knowledge tracing. A model lists
+  every question in each lesson and tags it with that lesson's concepts and skills from the
+  graph. Code then drops questions whose quote isn't in the lesson, keeps only the lesson's
+  skills, and recomputes arithmetic answers (`mismatch` answers aren't gradable). Run it with
+  `python -m eduagent_kg.question_bank.cli --all --base-url <endpoint> --model <name>` from the
+  repo root (or `--sections/--graph/--output` for one book); the Kaggle notebook runs it as its
+  last step. Each book gets `question_bank/question-bank.jsonl`, a `report.json` (including
+  the skills that have no usable question yet) and a `review.csv` for teachers. Every question
+  starts `unreviewed`.
+- `eduagent_kg/tracing` tracks each student's mastery of each skill with Bayesian Knowledge
+  Tracing. It uses the bank's auto-gradable questions and the graph's accepted prerequisites,
+  and needs no training data: guess depends on the answer type, the other settings are standard
+  defaults, and a weak prerequisite lowers a new skill's starting estimate. Every answer is
+  appended to `data/<book>/attempts.jsonl`, the log needed to fit the settings later. Try it with
+  `python -m eduagent_kg.tracing.cli --book g4t1 --student s1` from the repo root (`--report`
+  prints mastery only).
 - `eduagent_kg/pipeline` orchestrates the full multi-stage workflow.
 - `eduagent_kg/schemas` defines the contracts shared between stages and agents.
 
