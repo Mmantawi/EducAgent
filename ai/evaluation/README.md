@@ -86,6 +86,28 @@ python -m ai.evaluation.offline.run_judge_eval data/samples/judge_cases.json --j
 
 For an OpenAI-compatible server, also set `LLM_BASE_URL`, and `LLM_API_KEY_ENV` to the name of the variable that holds the key. Use `--judge ai.evaluation.judge:env_llm_only` to score the LLM layer on its own.
 
+### Thinking models (Qwen3 and others)
+
+Thinking models write a `<think>` block before their answer. `LLM_THINKING` switches it:
+
+| Setting | Effect |
+|---|---|
+| `LLM_THINKING=off` | No thinking. Faster, and the default to start with for a live judge. |
+| `LLM_THINKING=on` | Thinking on. Possibly more accurate, but each call writes many more tokens. The output limit rises from 300 to 2048 tokens. |
+| unset | Nothing is sent, so the model or server decides. |
+
+Each provider sends the switch its server understands: `think` for Ollama, and the chat template's `enable_thinking` for Transformers and for vLLM or SGLang behind `openai`. A hosted API with its own setting takes it through `LLM_EXTRA_BODY`, a JSON object added to each request, for example `LLM_EXTRA_BODY='{"reasoning_effort": "none"}'`; check the provider's docs for the name. `LLM_MAX_TOKENS` sets the output limit.
+
+The judge drops the `<think>` block before reading the JSON. If the thinking is cut off before the answer, the output counts as unreadable and the turn falls back, never passes. The provider name in each verdict ends in `+think` or `+no-think`, so reports show which setting was used.
+
+Score both settings on the same cases and compare:
+
+```bash
+export LLM_PROVIDER=ollama LLM_MODEL=qwen3:8b
+LLM_THINKING=off python -m ai.evaluation.offline.run_judge_eval data/samples/judge_cases.json --judge ai.evaluation.judge:env_judge
+LLM_THINKING=on  python -m ai.evaluation.offline.run_judge_eval data/samples/judge_cases.json --judge ai.evaluation.judge:env_judge
+```
+
 ## Checking answers
 
 `check_answer(student_text, answer_key)` returns one of:

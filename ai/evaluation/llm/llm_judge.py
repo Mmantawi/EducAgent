@@ -69,9 +69,23 @@ def leak_from_observations(rung: int, steps: int, states_answer: bool, confirms_
     return None
 
 
+def strip_thinking(text: str) -> str:
+    """Drop a thinking model's <think> block, which may hold braces of its own.
+
+    Keeps only what follows the last </think>. Some templates put the opening tag in the
+    prompt, so the output may hold only the closing one. An opening tag with no closing
+    one means the thinking was cut off before the answer.
+    """
+    if "</think>" in text:
+        text = text.rsplit("</think>", 1)[1]
+    if "<think>" in text:
+        raise ValueError("The model's thinking was cut off before its answer; raise LLM_MAX_TOKENS.")
+    return text
+
+
 def parse_verdict(text: str, judge_input: JudgeInput) -> Tuple[Tuple[Check, ...], Optional[str], str]:
     """Read the model's JSON and apply the rung rules. Raises ValueError if it is malformed."""
-    match = re.search(r"\{.*\}", text, flags=re.S)
+    match = re.search(r"\{.*\}", strip_thinking(text), flags=re.S)
     if not match:
         raise ValueError("No JSON object in the model output.")
     data = json.loads(match.group())

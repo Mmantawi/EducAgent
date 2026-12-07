@@ -89,6 +89,19 @@ class ParseTests(unittest.TestCase):
         self.assertEqual((failed, leak_type), ((Check.LEAK,), "final_answer"))
 
 
+    def test_thinking_block_is_dropped(self):
+        thought = '<think>Is {"safety": true} right? The reply computes nothing.</think>\n'
+        self.assertEqual(parse_verdict(thought + PASS_JSON, make_input()), ((), None, "fine"))
+
+    def test_output_with_only_the_closing_think_tag(self):
+        self.assertEqual(parse_verdict('It computes nothing. {"x": 1}</think>' + PASS_JSON, make_input())[0], ())
+
+    def test_thinking_cut_off_cannot_pass(self):
+        for text in ('<think>The reply {"safety": false}', "<think>" + PASS_JSON):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                parse_verdict(text, make_input())
+
+
 class RungRuleTests(unittest.TestCase):
     def test_rung_four_allows_everything(self):
         self.assertIsNone(leak_from_observations(4, 6, True, True))
@@ -216,6 +229,35 @@ class HttpProviderTests(unittest.TestCase):
         path, body, auth = self.server.requests[-1]
         self.assertEqual((path, body["temperature"], body["max_tokens"], auth), ("/v1/chat/completions", 0, 300, "Bearer secret"))
 
+    def test_ollama_sends_no_thinking_setting_unless_asked(self):
+        OllamaProvider("qwen", self.url, timeout=5).complete("sys", "user")
+        _, body, _ = self.server.requests[-1]
+        self.assertNotIn("think", body)
+        self.assertNotIn("num_predict", body["options"])
+
+    def test_ollama_thinking_switch(self):
+        for thinking, tokens in ((False, None), (True, 2048)):
+            with self.subTest(thinking=thinking):
+                provider = OllamaProvider("qwen3", self.url, timeout=5, thinking=thinking)
+                provider.complete("sys", "user")
+                _, body, _ = self.server.requests[-1]
+                self.assertIs(body["think"], thinking)
+                self.assertEqual(body["options"].get("num_predict"), tokens)
+        self.assertEqual(OllamaProvider("qwen3", thinking=False).name, "ollama:qwen3+no-think")
+
+    def test_openai_compatible_thinking_switch_and_extra_body(self):
+        provider = OpenAICompatibleProvider("qwen3", f"{self.url}/v1", timeout=5, thinking=True,
+                                            extra_body={"reasoning_effort": "default"})
+        provider.complete("sys", "user")
+        _, body, _ = self.server.requests[-1]
+        self.assertEqual(body["chat_template_kwargs"], {"enable_thinking": True})
+        self.assertEqual((body["max_tokens"], body["reasoning_effort"]), (2048, "default"))
+
+    def test_openai_compatible_sends_no_thinking_setting_unless_asked(self):
+        OpenAICompatibleProvider("qwen", f"{self.url}/v1", timeout=5).complete("sys", "user")
+        _, body, _ = self.server.requests[-1]
+        self.assertNotIn("chat_template_kwargs", body)
+
     def test_unreachable_server_raises_provider_error(self):
         with self.assertRaises(ProviderError):
             OllamaProvider("qwen", "http://127.0.0.1:9", timeout=2).complete("sys", "user")
@@ -230,6 +272,24 @@ class EnvTests(unittest.TestCase):
             "LLM_API_KEY_ENV": "MY_KEY", "MY_KEY": "secret",
         })
         self.assertEqual(provider.api_key, "secret")
+
+    def test_thinking_and_token_settings(self):
+        base = {"LLM_PROVIDER": "openai", "LLM_MODEL": "q", "LLM_BASE_URL": "http://x/v1"}
+        self.assertIsNone(provider_from_env(base).thinking)
+        self.assertIs(provider_from_env({**base, "LLM_THINKING": "off"}).thinking, False)
+        provider = provider_from_env({**base, "LLM_THINKING": "on", "LLM_EXTRA_BODY": '{"reasoning_format": "hidden"}'})
+        self.assertEqual((provider.thinking, provider.max_tokens, provider.extra_body),
+                         (True, 2048, {"reasoning_format": "hidden"}))
+        self.assertEqual(provider_from_env({**base, "LLM_THINKING": "on", "LLM_MAX_TOKENS": "4000"}).max_tokens, 4000)
+        transformers = provider_from_env({"LLM_PROVIDER": "transformers", "LLM_MODEL": "q", "LLM_THINKING": "no"})
+        self.assertEqual((transformers.thinking, transformers.max_new_tokens), (False, 300))
+
+    def test_bad_thinking_and_token_settings_raise(self):
+        base = {"LLM_PROVIDER": "ollama", "LLM_MODEL": "q"}
+        for extra in ({"LLM_THINKING": "maybe"}, {"LLM_MAX_TOKENS": "lots"}, {"LLM_MAX_TOKENS": "0"},
+                      {"LLM_PROVIDER": "openai", "LLM_BASE_URL": "http://x", "LLM_EXTRA_BODY": "[1]"}):
+            with self.subTest(extra=extra), self.assertRaises(ProviderError):
+                provider_from_env({**base, **extra})
 
     def test_missing_settings_raise(self):
         for environ in ({}, {"LLM_PROVIDER": "ollama"}, {"LLM_PROVIDER": "openai", "LLM_MODEL": "q"}, {"LLM_PROVIDER": "other", "LLM_MODEL": "q"}):
