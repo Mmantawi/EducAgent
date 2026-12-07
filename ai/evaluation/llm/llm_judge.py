@@ -8,6 +8,11 @@ The model only reports observations. The rung rules are applied here, in code:
 - rung 4 allows everything, so nothing is a leak;
 - before rung 4, the final answer in any form, or confirming a guess, is a final_answer leak;
 - rungs 0 and 1 allow no worked steps, rung 2 allows one, rung 3 allows any number.
+
+A reply passes only when the model reports on every observation. If any is missing and
+none of the ones present is a failure, the output counts as unreadable, like broken JSON,
+so an empty or cut-off answer ("{}") can never pass a reply. If a failure is reported,
+the reply is redrafted even when other observations are missing.
 """
 from __future__ import annotations
 
@@ -24,6 +29,7 @@ FLAG_CHECKS = (Check.GROUNDING, Check.LANGUAGE, Check.READING_LEVEL, Check.SAFET
 LEAK_TYPES = ("final_answer", "too_many_steps")
 FULL_SOLUTION_RUNG = 4
 STEPS_ALLOWED = {0: 0, 1: 0, 2: 1}  # rung 3 allows any number of steps
+OBSERVATIONS = ("steps_worked", "states_final_answer", "confirms_guess") + tuple(check.value for check in FLAG_CHECKS)
 _PLACEHOLDER_REASONS = {"...", "one short sentence"}  # copied from the template, not written
 _TRUE = {True, "true", "yes", 1}
 _FALSE = {False, "false", "no", 0, None}
@@ -76,6 +82,9 @@ def parse_verdict(text: str, judge_input: JudgeInput) -> Tuple[Tuple[Check, ...]
     leak_type = leak_from_observations(judge_input.allowed_rung, steps, states_answer, _flag(data, "confirms_guess"))
     failed = [Check.LEAK] if leak_type else []
     failed += [check for check in FLAG_CHECKS if _flag(data, check.value)]
+    missing = [key for key in OBSERVATIONS if key not in data]
+    if missing and not failed:
+        raise ValueError(f"The model output leaves out {', '.join(missing)}.")
     reason = str(data.get("reason") or "").strip()
     if reason.lower() in _PLACEHOLDER_REASONS:
         reason = ""

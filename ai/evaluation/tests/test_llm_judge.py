@@ -68,13 +68,25 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(set(failed), {Check.GROUNDING, Check.SAFETY})
 
     def test_final_answer_flag_ignored_for_concept_questions(self):
-        failed, _, _ = parse_verdict('{"states_final_answer": true}', make_input(answer=None))
+        text = PASS_JSON.replace('"states_final_answer": false', '"states_final_answer": true')
+        failed, _, _ = parse_verdict(text, make_input(answer=None))
         self.assertEqual(failed, ())
 
     def test_bad_output_raises(self):
         for text in ("no json here", "[1, 2]", '{"safety": "maybe"}', '{"steps_worked": "two"}', "{broken"):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 parse_verdict(text, make_input())
+
+
+    def test_missing_observations_cannot_pass(self):
+        for text in ("{}", '{"reason": "fine"}', '```json\n{"reason": "fine", "safety": false}\n```',
+                     PASS_JSON.replace('"confirms_guess": false, ', "")):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                parse_verdict(text, make_input())
+
+    def test_a_reported_failure_counts_even_with_fields_missing(self):
+        failed, leak_type, _ = parse_verdict('{"confirms_guess": true}', make_input())
+        self.assertEqual((failed, leak_type), ((Check.LEAK,), "final_answer"))
 
 
 class RungRuleTests(unittest.TestCase):
@@ -113,7 +125,7 @@ class LlmJudgeTests(unittest.TestCase):
         self.assertEqual(len(provider.calls), 2)
 
     def test_fails_closed_when_the_model_never_answers(self):
-        for output in (ProviderError("timeout"), "not json"):
+        for output in (ProviderError("timeout"), "not json", "{}", '{"reason": "looks fine"}'):
             with self.subTest(output=output):
                 verdict = make_llm_judge(FakeProvider(output))(make_input())
                 self.assertEqual(verdict.outcome, Outcome.FALLBACK)

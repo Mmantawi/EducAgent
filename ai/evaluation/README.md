@@ -70,11 +70,11 @@ Score the code layer on the `dev` cases:
 python -m ai.evaluation.offline.run_judge_eval data/samples/judge_cases.json --judge ai.evaluation.code_judge:judge
 ```
 
-What code cannot do, and the LLM judge will: grounding, Egyptian Arabic versus formal Arabic, leaks described without the value, worked steps written without an equals sign, and tone beyond a short list of phrases. The leak check also flags a small answer such as 1 whenever that number appears, because a needless regeneration is safer than a leak.
+What code cannot do, and the LLM judge will: grounding, Egyptian Arabic versus formal Arabic, leaks described without the value, worked steps written without an equals sign, and tone beyond a short list of phrases. The leak check also flags a small answer such as 1 whenever that number appears, because a needless regeneration is safer than a leak. It also looks for the answer with HTML or markdown removed (`<b>6</b>318`, `**6**318`), with spaced digits joined (`6 3 1 8`, `6 318`), and with invisible characters such as zero-width spaces removed.
 
 ## LLM layer
 
-The LLM checks what code cannot: grounding, Egyptian versus formal Arabic, leaks without the number, steps written in words, and tone. It runs only when every code check passes, so it can never overrule a code failure. If the model times out or its output cannot be read, it retries once and then returns `fallback` with `judge_unavailable`, never a pass.
+The LLM checks what code cannot: grounding, Egyptian versus formal Arabic, leaks without the number, steps written in words, and tone. It runs only when every code check passes, so it can never overrule a code failure. If the model times out or its output cannot be read, it retries once and then returns `fallback` with `judge_unavailable`, never a pass. Output that leaves out any observation (for example `{}`) counts as unreadable unless it reports a failure, so a missing field can never pass a reply.
 
 Choose the model with environment variables, then score:
 

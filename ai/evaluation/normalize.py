@@ -29,6 +29,8 @@ _DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890
 _SYMBOLS = str.maketrans({"٫": ".", "٬": ",", "،": ",", "−": "-", "⁄": "/"})
 _ARABIC_LETTERS = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ة": "ه", "ى": "ي"})
 _BIDI_MARKS = re.compile("[‎‏؜‪-‮⁦-⁩]")
+# Zero-width and other invisible characters, which can hide a number from the checks ("6\u200b318").
+_INVISIBLE = re.compile("[\u00ad\u180e\u200b-\u200d\u2060-\u2064\ufeff]")
 _DIACRITICS = re.compile("[ً-ٰٟـ]")
 _VULGAR_FRACTION = re.compile("([¼½¾⅓⅔⅛])")
 
@@ -182,6 +184,7 @@ def normalize_text(text: str) -> str:
     text = _VULGAR_FRACTION.sub(r" \1", text)
     text = unicodedata.normalize("NFKC", text)
     text = _BIDI_MARKS.sub("", text)
+    text = _INVISIBLE.sub("", text)
     text = _DIACRITICS.sub("", text)
     text = text.translate(_DIGITS).translate(_SYMBOLS).translate(_ARABIC_LETTERS)
     text = re.sub(r"\s*/\s*", "/", text)

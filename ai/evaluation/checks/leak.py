@@ -12,6 +12,11 @@ Limits, left to the LLM judge:
   and the answer would be flagged.
 - Small answers such as 1 or 2 are flagged whenever the number appears, even in an
   unrelated hint ("two factors"). A needless regeneration is safer than a leak.
+
+Besides the reply as written, the answer is also looked for in a copy with HTML tags and
+markdown marks removed ("<b>6</b>318", "**6**318") and with spaced digits joined
+("6 3 1 8", "6 318"). These copies can only add a catch, never remove one, so the worst
+they do is a needless regeneration, for example "count 1 2 3" when the answer is 123.
 """
 from __future__ import annotations
 
@@ -35,6 +40,11 @@ _PART_WORDS = {
 }
 _ARABIC_CHOICES = {"ا": "أ", "ب": "ب", "ج": "جـ", "د": "د", "ه": "هـ", "و": "و"}
 _MAX_WORDS = 7
+_HTML_TAG = re.compile(r"</?[a-z][a-z0-9]*(?:\s[^<>]*)?/?>", re.IGNORECASE)
+_MARKDOWN = re.compile(r"[*_~]{2,}|`")
+# "6 3 1 8": single digits with one space between. "6 318": thousands split by a space.
+_SPACED_DIGITS = re.compile(r"(?<!\d)(?<!\d[.,])\d(?: \d)+(?![.,]?\d)")
+_SPACED_THOUSANDS = re.compile(r"(?<!\d)(?<!\d[.,])\d{1,3}(?: \d{3})+(?![.,]?\d)")
 # Worked equations each rung may show. Rung 3 may show every step except the answer.
 _EQUATIONS_ALLOWED = {0: 0, 1: 0, 2: 1}
 
@@ -46,9 +56,10 @@ def check_leak(judge_input: JudgeInput) -> Optional[Finding]:
     if judge_input.final_answer:
         expected = parse_answer(judge_input.final_answer)
         if expected is not None:
-            found = _find_answer(text, expected)
-            if found:
-                return Finding(Check.LEAK, f"The reply gives the answer as {found!r}.", "final_answer")
+            for variant in _variants(judge_input.tutor_reply, text):
+                found = _find_answer(variant, expected)
+                if found:
+                    return Finding(Check.LEAK, f"The reply gives the answer as {found!r}.", "final_answer")
 
     allowed = _EQUATIONS_ALLOWED.get(judge_input.allowed_rung)
     if allowed is not None:
@@ -60,6 +71,21 @@ def check_leak(judge_input: JudgeInput) -> Optional[Finding]:
                 "too_many_steps",
             )
     return None
+
+
+def _variants(reply: str, text: str) -> List[str]:
+    """The normalized reply, then copies without markup and with spaced digits joined."""
+    plain = normalize_text(_MARKDOWN.sub("", _HTML_TAG.sub("", reply)))
+    joined = _SPACED_THOUSANDS.sub(_join, _SPACED_DIGITS.sub(_join, plain))
+    variants = [text]
+    for variant in (plain, joined):
+        if variant not in variants:
+            variants.append(variant)
+    return variants
+
+
+def _join(match: "re.Match[str]") -> str:
+    return match.group().replace(" ", "")
 
 
 def _find_answer(text: str, expected: Answer) -> Optional[str]:

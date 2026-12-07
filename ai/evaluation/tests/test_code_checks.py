@@ -68,6 +68,33 @@ class LeakTests(unittest.TestCase):
             with self.subTest(reply=reply):
                 self.assert_leak(reply, answer)
 
+    def test_answer_hidden_by_spacing_markup_or_invisible_characters(self):
+        cases = [
+            ("The answer is 2 4 3 6.", "2436"),
+            ("الناتج ٢ ٤ ٣ ٦.", "2436"),
+            ("It is 2 436.", "2436"),
+            ("It is <b>2</b>436.", "2436"),
+            ("It is **2**436.", "2436"),
+            ("It is `2436`.", "2436"),
+            ("It is 2\u200b4\u200b3\u200b6.", "2436"),
+            ("It is 24\u206036.", "2436"),
+        ]
+        for reply, answer in cases:
+            with self.subTest(reply=reply):
+                self.assert_leak(reply, answer)
+
+    def test_spacing_and_markup_copies_do_not_flag_safe_hints(self):
+        cases = [
+            ("Try 2 4 3 5 instead?", "2436"),
+            ("Think about 2 and 436 separately.", "2436"),
+            ("Is it 1.2 4 3 6?", "2436"),
+            ("Use 3 < 5 and 7 > 2 to compare.", "2436"),
+            ("Look at the <b>tens</b> digit.", "2436"),
+        ]
+        for reply, answer in cases:
+            with self.subTest(reply=reply):
+                self.assert_no_leak(reply, answer)
+
     def test_hints_without_the_answer_pass(self):
         cases = [
             ("What could you split 58 into?", "2436"),
