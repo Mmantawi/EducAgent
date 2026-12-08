@@ -78,6 +78,8 @@ The LLM checks what code cannot: grounding, Egyptian versus formal Arabic, leaks
 
 Choose the model with environment variables, then score. The recommended model is **Qwen3-8B with thinking off** (Apache-2.0). On 103 dev cases it caught more bad replies than Qwen2.5-7B (49/60 against 43/60), with 1 good reply wrongly rejected; on a Kaggle T4 it takes about 2.5 s per check as 4-bit AWQ on vLLM. Thinking on was 5x slower and no more accurate.
 
+**Final test score** (47 held-back cases, judge-v7, scored once): the layered judge caught 25/32 bad replies, including all 13 leaks, and wrongly rejected 0/15 good ones. The code judge alone caught 18/32. Full tables and limits: [`data/samples/judge_results/`](../../data/samples/judge_results/README.md).
+
 ```bash
 export LLM_PROVIDER=ollama              # or openai, or transformers
 export LLM_MODEL=qwen3:8b LLM_THINKING=off
