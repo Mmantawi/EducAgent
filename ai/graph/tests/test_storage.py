@@ -1,6 +1,7 @@
 import unittest
 
 from eduagent_kg.resolution.merger import HierarchicalGraphMerger
+from eduagent_kg.schemas.enums import ReviewStatus
 from eduagent_kg.storage import Neo4jGraphStore
 
 from test_merge import _fragment, _textbook
@@ -37,6 +38,22 @@ class ImportTest(unittest.TestCase):
         statuses = {row["properties"]["review_status"] for q, p in driver.calls
                     if "MERGE (source)-[r:" in q for row in p["rows"]}
         self.assertIn("unreviewed", statuses)
+
+    def test_only_approved_descriptions_are_written_unless_previewing(self):
+        for node, status in zip(self.graph.nodes, (ReviewStatus.APPROVED, ReviewStatus.REJECTED,
+                                                   ReviewStatus.UNREVIEWED)):
+            node.description, node.review_status = f"{status.value} text", status
+        for preview, expected in (
+            (False, {"approved text"}),
+            (True, {"approved text", "rejected text", "unreviewed text"}),
+        ):
+            driver = FakeDriver()
+            Neo4jGraphStore(driver).import_graph(self.graph, include_unreviewed=preview)
+            rows = [row["properties"] for q, p in driver.calls
+                    if "MERGE (n:Entity" in q for row in p["rows"]]
+            self.assertEqual({row["description"] for row in rows} - {None}, expected)
+            # Sent as null, not left out: that's what removes an older import's text.
+            self.assertTrue(all("description" in row for row in rows))
 
     def test_reimport_removes_nodes_that_no_longer_exist(self):
         driver = FakeDriver()

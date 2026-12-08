@@ -176,6 +176,11 @@ class NormalizeTextTests(unittest.TestCase):
     def test_converts_digits_inside_text(self):
         self.assertEqual(normalize_text("Answer ٣"), "answer 3")
 
+    def test_removes_invisible_characters(self):
+        for text in ("6\u200b318", "6\u200c318", "6\u200d318", "6\u2060318", "6\ufeff318", "6\u00ad318"):
+            with self.subTest(text=repr(text)):
+                self.assertEqual(normalize_text(text), "6318")
+
 
 if __name__ == "__main__":
     unittest.main()

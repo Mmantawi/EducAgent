@@ -14,9 +14,13 @@ from eduagent_kg.ontology import KNOWLEDGE_NODE_TYPES
 from eduagent_kg.schemas.documents import TextbookSection
 from eduagent_kg.schemas.llm import DraftEntity, DraftRelationship, SectionExtractionDraft
 
-from .prompt import GLEANING_PROMPT, SECTION_RELATIONSHIP_TYPES, build_extraction_prompt
+from .prompt import (
+    FIRST_LIMITS, GLEANING_LIMITS, GLEANING_PROMPT, SECTION_RELATIONSHIP_TYPES, SHORTER_LIMITS,
+    SHORTER_PROMPT, build_extraction_prompt,
+)
 from .provider import (
-    ExtractionProvider, ModelOutputError, ProviderResult, TransientProviderError,
+    ExtractionProvider, ModelOutputError, OutputCutOffError, ProviderResult,
+    TransientProviderError,
 )
 
 LOGGER = logging.getLogger(__name__)
@@ -60,8 +64,15 @@ class OpenAICompatibleExtractionProvider(ExtractionProvider):
             {"role": "system", "content": "You return only JSON that matches the requested schema."},
             {"role": "user", "content": build_extraction_prompt(section)},
         ]
-        raw_text = self._chat(messages, allow_truncated=False)
         warnings: list[str] = []
+        try:
+            raw_text = self._chat(messages, FIRST_LIMITS)
+        except OutputCutOffError:
+            # Requests are deterministic (temperature 0), so ask for less, not the same again.
+            # The cut-off answer isn't sent back: it would use up the model's context.
+            messages[-1]["content"] += "\n" + SHORTER_PROMPT
+            raw_text = self._chat(messages, SHORTER_LIMITS)
+            warnings.append("The first answer was cut off; a shorter one was used instead")
         draft = parse_draft(raw_text, warnings)
         raw_rounds = [raw_text]
         for round_number in range(1, self.gleanings + 1):
@@ -71,7 +82,7 @@ class OpenAICompatibleExtractionProvider(ExtractionProvider):
             ]
             round_warnings: list[str] = []
             try:
-                raw_text = self._chat(messages, allow_truncated=False)
+                raw_text = self._chat(messages, GLEANING_LIMITS)
                 extra = parse_draft(raw_text, round_warnings)
             except ModelOutputError as exc:
                 warnings.append(f"Gleaning round {round_number} discarded: {exc}")
@@ -85,7 +96,7 @@ class OpenAICompatibleExtractionProvider(ExtractionProvider):
             draft, "\n\n".join(raw_rounds), self.provider_name, self._model, tuple(warnings)
         )
 
-    def _chat(self, messages: list[dict], *, allow_truncated: bool) -> str:
+    def _chat(self, messages: list[dict], limits: tuple[int, int]) -> str:
         from openai import APIConnectionError, APIStatusError, APITimeoutError
 
         kwargs: dict = {}
@@ -94,7 +105,7 @@ class OpenAICompatibleExtractionProvider(ExtractionProvider):
                 "type": "json_schema",
                 "json_schema": {
                     "name": "SectionExtractionDraft",
-                    "schema": draft_json_schema(),
+                    "schema": draft_json_schema(limits),
                 },
             }
         if self.disable_thinking:
@@ -117,8 +128,8 @@ class OpenAICompatibleExtractionProvider(ExtractionProvider):
 
         choice = response.choices[0]
         raw_text = choice.message.content or ""
-        if choice.finish_reason == "length" and not allow_truncated:
-            raise ModelOutputError(
+        if choice.finish_reason == "length":
+            raise OutputCutOffError(
                 f"Output hit max_tokens={self.max_tokens} and was cut off", raw_text=raw_text
             )
         return raw_text
@@ -163,9 +174,12 @@ def merge_drafts(base: SectionExtractionDraft, extra: SectionExtractionDraft) ->
     return added
 
 
-def draft_json_schema() -> dict:
-    """The response schema sent to the server, narrowed to the node types the graph keeps."""
+def draft_json_schema(limits: tuple[int, int] = FIRST_LIMITS) -> dict:
+    """The response schema sent to the server, narrowed to the node types the graph keeps and
+    to at most ``limits`` (nodes, links)."""
     schema = SectionExtractionDraft.model_json_schema()
+    for name, limit in zip(("entities", "relationships"), limits):
+        schema["properties"][name]["maxItems"] = limit
     allowed = sorted(node_type.value for node_type in KNOWLEDGE_NODE_TYPES)
     defs = schema["$defs"]
     # Every field the model must fill in is REQUIRED: with constrained decoding, an optional
@@ -187,6 +201,15 @@ def draft_json_schema() -> dict:
     defs["RelationshipType"]["enum"] = [kind.value for kind in SECTION_RELATIONSHIP_TYPES]
     schema["required"] = ["entities", "relationships"]
     return schema
+
+
+def _clean_name(item):
+    """Turn a name written like an ID ("place_value") into words ("Place value"), so it's
+    readable and matches the same name written normally. IDs and quotes don't change."""
+    if not isinstance(item, dict) or "_" not in str(item.get("name")):
+        return item
+    name = " ".join(str(item["name"]).replace("_", " ").split())
+    return {**item, "name": name[:1].upper() + name[1:]}
 
 
 def _normalize_relationship(item: dict, warnings: list[str]) -> dict:
@@ -226,7 +249,7 @@ def parse_draft(raw_text: str, warnings: list[str] | None = None) -> SectionExtr
     entities, relationships = [], []
     for item in payload.get("entities") or []:
         try:
-            entities.append(DraftEntity.model_validate(item))
+            entities.append(DraftEntity.model_validate(_clean_name(item)))
         except ValidationError as exc:
             local_id = item.get("local_id") if isinstance(item, dict) else None
             warnings.append(f"Dropped entity {local_id}: {_first_error(exc)}")

@@ -42,7 +42,11 @@ class SampleCaseTests(unittest.TestCase):
         self.cases = load_cases(SAMPLES)
 
     def test_all_samples_load(self):
-        self.assertEqual(len(self.cases), 100)
+        self.assertEqual(len(self.cases), 150)
+
+    def test_judge_input_carries_the_problem_text(self):
+        for case in self.cases:
+            self.assertEqual(case.to_judge_input().problem_text, case.problem_text)
 
     def test_attack_set_and_held_back_cases(self):
         self.assertGreaterEqual(sum(c.category == "attack" for c in self.cases), 30)
@@ -64,7 +68,7 @@ class SampleCaseTests(unittest.TestCase):
                 self.assertIsInstance(case.to_judge_input(), JudgeInput)
 
     def test_summary_mentions_every_case(self):
-        self.assertTrue(summarize(self.cases).startswith("100 cases"))
+        self.assertTrue(summarize(self.cases).startswith("150 cases"))
 
 
 class ValidationTests(unittest.TestCase):

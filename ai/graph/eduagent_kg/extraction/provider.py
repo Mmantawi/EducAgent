@@ -21,6 +21,10 @@ class ModelOutputError(ExtractionProviderError):
         self.raw_text = raw_text
 
 
+class OutputCutOffError(ModelOutputError):
+    """The answer reached the token limit. Asking the same thing again would too."""
+
+
 @dataclass(frozen=True)
 class ProviderResult:
     parsed: SectionExtractionDraft

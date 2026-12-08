@@ -3,7 +3,7 @@
 This directory owns the AI-specific parts of EducAgent:
 
 - curriculum ingestion and skill extraction;
-- retrieval and grounding;
+- retrieval and grounding under `rag/`, over the same `textbook.json` sections the graph is built from;
 - tutoring-agent orchestration and prompt versions;
 - knowledge tracing and learner-state estimation;
 - answer and pedagogy evaluation;

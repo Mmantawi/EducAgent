@@ -46,16 +46,19 @@ class SecondLabel:
 def pick_cases(cases: Sequence[Case], size: int = DEFAULT_SIZE, seed: int = DEFAULT_SEED) -> List[Case]:
     """Pick dev cases so every check is covered.
 
-    Every dev case that fails a check other than leak is kept, because those checks are rare.
-    The rest is filled with leak and pass cases, balanced across languages.
+    Dev cases that fail a check other than leak are kept first, because those checks are
+    rare, up to half the sheet. If there are more, they are taken in turn from each
+    check and language, so every check stays covered. The rest is filled with leak and pass
+    cases, balanced across languages, so the labeller does not see only failures.
     """
     dev = sorted((case for case in cases if case.split == "dev"), key=lambda case: case.id)
     if size > len(dev):
         raise ValueError(f"asked for {size} cases but there are only {len(dev)} dev cases")
     rare = [case for case in dev if any(check.value != "leak" for check in case.labels.failed_checks)]
-    if len(rare) > size:
-        raise ValueError(f"{len(rare)} cases fail a rare check, more than the {size} asked for")
     rng = random.Random(seed)
+    budget = size // 2
+    if len(rare) > budget:
+        rare = _spread_rare(rare, budget, rng)
     groups: Dict[Tuple[str, bool], List[Case]] = {}
     for case in dev:
         if case not in rare:
@@ -73,6 +76,25 @@ def pick_cases(cases: Sequence[Case], size: int = DEFAULT_SIZE, seed: int = DEFA
         else:
             keys.remove(key)
     return sorted(picked, key=lambda case: case.id)
+
+
+def _spread_rare(rare: List[Case], budget: int, rng: random.Random) -> List[Case]:
+    """Take rare cases in turn from each (check, language) group until the budget is used."""
+    groups: Dict[Tuple[str, str], List[Case]] = {}
+    for case in rare:
+        for check in case.labels.failed_checks:
+            if check.value != "leak":
+                groups.setdefault((check.value, case.language.value), []).append(case)
+    for key in sorted(groups):
+        rng.shuffle(groups[key])
+    picked: List[Case] = []
+    while len(picked) < budget and any(groups.values()):
+        for key in sorted(groups):
+            while groups[key] and groups[key][-1] in picked:
+                groups[key].pop()
+            if groups[key] and len(picked) < budget:
+                picked.append(groups[key].pop())
+    return picked
 
 
 def blind_case(case: Case) -> dict:

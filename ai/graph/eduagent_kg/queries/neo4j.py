@@ -1,13 +1,20 @@
 import json
 
-from eduagent_kg.resolution.normalization import normalize_text
-from eduagent_kg.schemas.enums import RelationshipType
+from eduagent_kg.ontology import KNOWLEDGE_RELATIONSHIPS, SYMMETRIC_RELATIONSHIPS
+from eduagent_kg.schemas.enums import NodeType, RelationshipType
 from eduagent_kg.schemas.provenance import SourceReference
 from eduagent_kg.schemas.queries import (
     ConceptDetail, ConceptSummary, ExerciseSummary, RelationshipPathItem,
 )
 
-from .service import GraphQueryRepository
+from .search import rank
+from .service import GraphQueryRepository, approved_description
+
+LEARNING = "(n:Concept OR n:Skill)"
+
+
+def _learning(var: str) -> str:
+    return LEARNING.replace("n:", f"{var}:")
 
 
 class Neo4jGraphQueryRepository(GraphQueryRepository):
@@ -16,25 +23,25 @@ class Neo4jGraphQueryRepository(GraphQueryRepository):
         self.database = database
 
     def search_concepts(self, query, subject, grade, limit):
-        records = self._run("""
-            MATCH (c:Entity:Concept)
-            WHERE ($subject IS NULL OR c.subject = $subject)
+        # shortcut: ranks in Python over every learning node of the subject/grade. Fine for a few
+        # thousand nodes; move to a Neo4j full-text index if one subject/grade grows past that.
+        records = self._run(f"""
+            MATCH (c:Entity)
+            WHERE {_learning('c')}
+              AND ($subject IS NULL OR c.subject = $subject)
               AND ($grade IS NULL OR c.grade = $grade)
-              AND (
-                c.normalized_name CONTAINS $normalized
-                OR toLower(c.name) CONTAINS $lower_query
-                OR any(alias IN coalesce(c.aliases, []) WHERE toLower(alias) CONTAINS $lower_query)
-              )
             RETURN c
-            ORDER BY CASE WHEN c.normalized_name = $normalized THEN 0 ELSE 1 END, c.name
-            LIMIT $limit
-        """, subject=subject, grade=grade, normalized=normalize_text(query),
-             lower_query=query.casefold(), limit=limit)
-        return [_concept_summary(_data(record)["c"]) for record in records]
+        """, subject=subject, grade=grade)
+        nodes = [_data(record)["c"] for record in records]
+        found = rank(query, nodes, limit, key=lambda n: (
+            n.get("name") or "", list(n.get("aliases") or []), _description(n),
+        ))
+        return [_concept_summary(node) for node in found]
 
     def get_concept(self, concept_id):
-        records = self._run("""
-            MATCH (c:Entity:Concept {canonical_id: $concept_id})
+        records = self._run(f"""
+            MATCH (c:Entity {{canonical_id: $concept_id}})
+            WHERE {_learning('c')}
             RETURN c
         """, concept_id=concept_id)
         if not records:
@@ -46,71 +53,97 @@ class Neo4jGraphQueryRepository(GraphQueryRepository):
             sources=_provenance(node.get("provenance_json")),
         )
 
-    def get_prerequisites(self, concept_id, max_depth):
+    def get_concepts_for_sections(self, section_ids):
+        # SUPPORTED_BY comes from the textbook layout and is approved automatically, so this
+        # works without the preview import.
+        records = self._run(f"""
+            MATCH (c:Entity)-[r:SUPPORTED_BY]->(s:SourceSection)
+            WHERE s.section_id IN $section_ids AND r.review_status = 'approved'
+              AND {_learning('c')}
+            RETURN DISTINCT s.section_id AS section_id, c
+            ORDER BY section_id, c.name
+        """, section_ids=list(section_ids))
+        found = {}
+        for record in records:
+            data = _data(record)
+            found.setdefault(data["section_id"], []).append(_concept_summary(data["c"]))
+        return found
+
+    def get_prerequisites(self, concept_id, max_depth, statuses):
         # max_depth is validated as an integer in GraphQueryService; Cypher ranges cannot be parameters.
         records = self._run(f"""
-            MATCH p=(pre:Entity:Concept)-[:PREREQUISITE_FOR*1..{max_depth}]->
-                    (c:Entity:Concept {{canonical_id: $concept_id}})
-            WHERE all(r IN relationships(p) WHERE r.review_status = 'approved')
+            MATCH p=(pre:Entity)-[:PREREQUISITE_FOR*1..{max_depth}]->
+                    (c:Entity {{canonical_id: $concept_id}})
+            WHERE {_learning('pre')} AND {_learning('c')}
+              AND pre <> c  // unreviewed links can form a loop
+              AND all(r IN relationships(p) WHERE r.review_status IN $statuses)
             RETURN pre, length(p) AS depth,
                    [r IN relationships(p) | r.canonical_id] AS relationship_ids,
+                   [r IN relationships(p) | r.review_status] AS review_statuses,
+                   [r IN relationships(p) | r.description] AS descriptions,
                    [r IN relationships(p) | r.provenance_json] AS provenance_jsons
             ORDER BY depth, pre.name
-        """, concept_id=concept_id)
-        return [RelationshipPathItem(
-            concept=_concept_summary(data["pre"]), depth=data["depth"],
-            relationship_type=RelationshipType.PREREQUISITE_FOR,
-            direction="prerequisite_to_concept", relationship_ids=data["relationship_ids"],
-            provenance=_provenance_many(data["provenance_jsons"]),
-        ) for record in records for data in [_data(record)]]
+        """, concept_id=concept_id, statuses=list(statuses))
+        results = {}
+        for record in records:
+            data = _data(record)
+            concept = _concept_summary(data["pre"])
+            if concept.concept_id in results:  # rows are depth-ordered: keep the shortest path
+                continue
+            results[concept.concept_id] = RelationshipPathItem(
+                concept=concept, depth=data["depth"],
+                relationship_type=RelationshipType.PREREQUISITE_FOR,
+                direction="prerequisite_to_concept", relationship_ids=data["relationship_ids"],
+                description=data["descriptions"][0] if data["depth"] == 1 else None,
+                approved=all(status == "approved" for status in data["review_statuses"]),
+                provenance=_provenance_many(data["provenance_jsons"]),
+            )
+        return list(results.values())
 
-    def get_dependents(self, concept_id):
-        records = self._run("""
-            MATCH (c:Entity:Concept {canonical_id: $concept_id})
-                  -[r:PREREQUISITE_FOR]->(dependent:Entity:Concept)
-            WHERE r.review_status = 'approved'
-            RETURN dependent, r
-            ORDER BY dependent.name
-        """, concept_id=concept_id)
-        return [_path_item(record, "dependent", "concept_to_dependent") for record in records]
-
-    def get_related_concepts(self, concept_id):
-        records = self._run("""
-            MATCH (c:Entity:Concept {canonical_id: $concept_id})
-                  -[r:IS_A|PREREQUISITE_FOR]-(other:Entity:Concept)
-            WHERE r.review_status = 'approved'
-            RETURN DISTINCT other, r,
-                   CASE WHEN startNode(r).canonical_id = c.canonical_id
-                        THEN 'outgoing' ELSE 'incoming' END AS direction
+    def get_dependents(self, concept_id, statuses):
+        records = self._run(f"""
+            MATCH (c:Entity {{canonical_id: $concept_id}})
+                  -[r:PREREQUISITE_FOR]->(other:Entity)
+            WHERE {_learning('other')} AND r.review_status IN $statuses
+            RETURN other, r, 'concept_to_dependent' AS direction
             ORDER BY other.name
-        """, concept_id=concept_id)
-        return [RelationshipPathItem(
-            concept=_concept_summary(data["other"]), depth=1,
-            relationship_type=RelationshipType(data["r"].type),
-            direction=data["direction"], relationship_ids=[data["r"].get("canonical_id")],
-            provenance=_provenance(data["r"].get("provenance_json")),
-        ) for record in records for data in [_data(record)]]
+        """, concept_id=concept_id, statuses=list(statuses))
+        return [_path_item(_data(record)) for record in records]
 
-    def get_exercises(self, concept_id):
+    def get_related_concepts(self, concept_id, statuses):
+        records = self._run(f"""
+            MATCH (c:Entity {{canonical_id: $concept_id}})-[r]-(other:Entity)
+            WHERE type(r) IN $types AND r.review_status IN $statuses AND {_learning('other')}
+            RETURN DISTINCT other, r,
+                   CASE WHEN type(r) IN $symmetric THEN 'undirected'
+                        WHEN startNode(r) = c THEN 'outgoing' ELSE 'incoming' END AS direction
+            ORDER BY type(r), other.name
+        """, concept_id=concept_id, statuses=list(statuses),
+             types=sorted(t.value for t in KNOWLEDGE_RELATIONSHIPS),
+             symmetric=sorted(t.value for t in SYMMETRIC_RELATIONSHIPS))
+        return [_path_item(_data(record)) for record in records]
+
+    def get_exercises(self, concept_id, statuses):
         records = self._run("""
             MATCH (exercise:Entity:Exercise)-[r:ASSESSES]->
-                  (c:Entity:Concept {canonical_id: $concept_id})
-            WHERE r.review_status = 'approved'
+                  (c:Entity {canonical_id: $concept_id})
+            WHERE r.review_status IN $statuses
             RETURN exercise, r
             ORDER BY exercise.name
-        """, concept_id=concept_id)
+        """, concept_id=concept_id, statuses=list(statuses))
         return [ExerciseSummary(
             exercise_id=data["exercise"].get("canonical_id"),
             name=data["exercise"].get("name"),
-            description=data["exercise"].get("description"),
+            description=_description(data["exercise"]),
             subject=data["exercise"].get("subject"), grade=data["exercise"].get("grade"),
             relationship_id=data["r"].get("canonical_id"),
             provenance=_provenance(data["r"].get("provenance_json")),
         ) for record in records for data in [_data(record)]]
 
     def get_concept_sources(self, concept_id):
-        records = self._run("""
-            MATCH (c:Entity:Concept {canonical_id: $concept_id})
+        records = self._run(f"""
+            MATCH (c:Entity {{canonical_id: $concept_id}})
+            WHERE {_learning('c')}
             RETURN c.provenance_json AS provenance_json
         """, concept_id=concept_id)
         return _provenance(_data(records[0])["provenance_json"]) if records else []
@@ -121,24 +154,30 @@ class Neo4jGraphQueryRepository(GraphQueryRepository):
 
 
 def _data(record):
-    return record.data() if hasattr(record, "data") else record
+    # Not record.data(): it turns relationships into tuples and loses their type and properties.
+    return dict(record.items())
+
+
+def _description(node) -> str | None:
+    return approved_description(node.get("description"), node.get("review_status"))
 
 
 def _concept_summary(node) -> ConceptSummary:
     return ConceptSummary(
-        concept_id=node.get("canonical_id"), name=node.get("name"),
-        aliases=list(node.get("aliases") or []), description=node.get("description"),
-        subject=node.get("subject"), grade=node.get("grade"),
+        concept_id=node.get("canonical_id"), node_type=NodeType(node.get("node_type", "Concept")),
+        name=node.get("name"), aliases=list(node.get("aliases") or []),
+        description=_description(node), subject=node.get("subject"), grade=node.get("grade"),
     )
 
 
-def _path_item(record, node_key: str, direction: str) -> RelationshipPathItem:
-    data = _data(record)
+def _path_item(data) -> RelationshipPathItem:
     relationship = data["r"]
     return RelationshipPathItem(
-        concept=_concept_summary(data[node_key]), depth=1,
-        relationship_type=RelationshipType(relationship.type), direction=direction,
+        concept=_concept_summary(data["other"]), depth=1,
+        relationship_type=RelationshipType(relationship.type), direction=data["direction"],
         relationship_ids=[relationship.get("canonical_id")],
+        description=relationship.get("description"),
+        approved=relationship.get("review_status") == "approved",
         provenance=_provenance(relationship.get("provenance_json")),
     )
 

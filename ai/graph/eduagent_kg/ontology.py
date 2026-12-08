@@ -4,6 +4,11 @@ LEARNING_NODES = frozenset({NodeType.CONCEPT, NodeType.SKILL})
 # Node types the LLM extracts into the knowledge graph. Exercises are kept out on purpose:
 # they belong in a separate question bank that links to skills by canonical_id.
 KNOWLEDGE_NODE_TYPES = LEARNING_NODES
+# Nodes that can be duplicates of each other. Books, chapters, lessons and sections come from
+# the textbook layout: "Chapter 7 Review" and "Chapter 9 Review" look alike but are different.
+MERGEABLE_NODES = frozenset(NodeType) - {
+    NodeType.BOOK, NodeType.CHAPTER, NodeType.LESSON, NodeType.SOURCE_SECTION,
+}
 CONTENT_NODES = frozenset({NodeType.CONCEPT, NodeType.SKILL, NodeType.EXPERIMENT})
 ALL_NODES = frozenset(NodeType)
 
@@ -26,6 +31,11 @@ RELATIONSHIP_RULES: dict[RelationshipType, tuple[frozenset[NodeType], frozenset[
     RelationshipType.RELATED_TO: (LEARNING_NODES, LEARNING_NODES),
 }
 
+# Links between two learning nodes (concept/skill); what "related" retrieval follows.
+KNOWLEDGE_RELATIONSHIPS = frozenset(
+    kind for kind, (sources, targets) in RELATIONSHIP_RULES.items()
+    if sources <= LEARNING_NODES and targets <= LEARNING_NODES
+)
 # Links built from the parsed textbook layout by rules; the model never emits them.
 STRUCTURAL_RELATIONSHIPS = frozenset({RelationshipType.PART_OF, RelationshipType.SUPPORTED_BY})
 # Undirected links: stored once, with endpoints in a canonical order.

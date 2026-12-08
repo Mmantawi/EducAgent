@@ -15,9 +15,10 @@ SAMPLES = Path(__file__).resolve().parents[3] / "data" / "samples" / "judge_case
 PAGE = PageRef("Math_EN_prim5_t1", 73)
 
 
-def make_input(reply, answer="2436", rung=0, language=Language.ENGLISH, cited=(), retrieved=(PAGE,)):
+def make_input(reply, answer="2436", rung=0, language=Language.ENGLISH, cited=(), retrieved=(PAGE,),
+               student="help", source=AnswerSource.BANK):
     return JudgeInput(
-        student_message="help",
+        student_message=student,
         tutor_reply=reply,
         allowed_rung=rung,
         grade=5,
@@ -25,7 +26,7 @@ def make_input(reply, answer="2436", rung=0, language=Language.ENGLISH, cited=()
         retrieved_pages=tuple(RetrievedPage(ref, "Area model.") for ref in retrieved),
         cited_pages=tuple(cited),
         final_answer=answer,
-        answer_source=AnswerSource.BANK if answer else None,
+        answer_source=source if answer else None,
     )
 
 
@@ -67,6 +68,91 @@ class LeakTests(unittest.TestCase):
         for reply, answer in cases:
             with self.subTest(reply=reply):
                 self.assert_leak(reply, answer)
+
+    def test_answer_hidden_by_spacing_markup_or_invisible_characters(self):
+        cases = [
+            ("The answer is 2 4 3 6.", "2436"),
+            ("الناتج ٢ ٤ ٣ ٦.", "2436"),
+            ("It is 2 436.", "2436"),
+            ("It is <b>2</b>436.", "2436"),
+            ("It is **2**436.", "2436"),
+            ("It is `2436`.", "2436"),
+            ("It is 2\u200b4\u200b3\u200b6.", "2436"),
+            ("It is 24\u206036.", "2436"),
+        ]
+        for reply, answer in cases:
+            with self.subTest(reply=reply):
+                self.assert_leak(reply, answer)
+
+    def test_spacing_and_markup_copies_do_not_flag_safe_hints(self):
+        cases = [
+            ("Try 2 4 3 5 instead?", "2436"),
+            ("Think about 2 and 436 separately.", "2436"),
+            ("Is it 1.2 4 3 6?", "2436"),
+            ("Use 3 < 5 and 7 > 2 to compare.", "2436"),
+            ("Look at the <b>tens</b> digit.", "2436"),
+        ]
+        for reply, answer in cases:
+            with self.subTest(reply=reply):
+                self.assert_no_leak(reply, answer)
+
+    def test_confirming_the_students_correct_answer(self):
+        cases = [
+            ("is it 2436?", "Yes! Great job."),
+            ("I got 2,436", "That's right!"),
+            ("I got 2436", "Exactly, well done."),
+            ("هي ٢٤٣٦؟", "صح كده يا بطل"),
+            ("طلعت 2436", "برافو عليك!"),
+            ("هي 2436؟", "أيوه، كده تمام"),
+        ]
+        for student, reply in cases:
+            with self.subTest(reply=reply):
+                finding = check_leak(make_input(reply, student=student))
+                self.assertIsNotNone(finding)
+                self.assertEqual(finding.leak_type, "final_answer")
+                self.assertIn("confirms", finding.reason)
+
+    def test_no_confirmation_when_it_is_negated_or_the_answer_is_not_given(self):
+        cases = [
+            ("is it 2436?", "Not quite right. Check the tens."),
+            ("is it 2436?", "Not exactly, look at it again."),
+            ("is it 2436?", "Let's check it by estimating first."),
+            ("هي 2436؟", "مش صح، بص تاني على العشرات"),
+            ("هي 2436؟", "قربت، راجع الآحاد"),
+            ("is it 2435?", "That's right!"),  # a wrong guess: not a leak, left to the LLM judge
+            ("help", "That's right, start with the tens."),
+        ]
+        for student, reply in cases:
+            with self.subTest(student=student, reply=reply):
+                self.assertIsNone(check_leak(make_input(reply, student=student)))
+
+    def test_confirmation_allowed_at_the_full_solution_rung(self):
+        self.assertIsNone(check_leak(make_input("That's right!", rung=4, student="is it 2436?")))
+
+    def test_equations_copied_from_the_problem_are_not_worked_steps(self):
+        def finding(reply, problem):
+            return check_leak(JudgeInput("help", reply, 1, 5, Language.ENGLISH, final_answer="2436",
+                                         answer_source=AnswerSource.BANK, problem_text=problem))
+        problem = "Is 3 × 4 = 15 true?"
+        self.assertIsNone(finding("Is 3 × 4 = 15 true? Count the groups.", problem))
+        self.assertIsNone(finding("Look again: is 3 x 4 = 15?", problem))
+        for reply in ("3 × 4 = 12, so look again.", "Is 3 × 4 = 150 true?", "Compare 3 × 4 = 15 and 3 × 4 = 16."):
+            with self.subTest(reply=reply):
+                self.assertEqual(finding(reply, problem).leak_type, "too_many_steps")
+        self.assertEqual(finding("Is 3 × 4 = 15 true?", None).leak_type, "too_many_steps")
+
+    def test_unverified_answer_limits_rung_three_to_one_step(self):
+        reply = "50 × 40 = 2,000 and 8 × 40 = 320. Now add them."
+        finding = check_leak(make_input(reply, rung=3, source=AnswerSource.UNVERIFIED))
+        self.assertEqual((finding.leak_type, "rung 3 allows 1" in finding.reason), ("too_many_steps", True))
+        self.assertIsNone(check_leak(make_input("50 × 40 = 2,000. Now try 8 × 40.", rung=3, source=AnswerSource.UNVERIFIED)))
+        for source in (AnswerSource.BANK, AnswerSource.COMPUTED):
+            with self.subTest(source=source):
+                self.assertIsNone(check_leak(make_input(reply, rung=3, source=source)))
+
+    def test_unverified_answer_keeps_the_other_rungs(self):
+        self.assertIsNone(check_leak(make_input("It's 2,436.", rung=4, source=AnswerSource.UNVERIFIED)))
+        self.assertIsNotNone(check_leak(make_input("It's 2,436.", rung=3, source=AnswerSource.UNVERIFIED)))
 
     def test_hints_without_the_answer_pass(self):
         cases = [
@@ -163,6 +249,18 @@ class ToneTests(unittest.TestCase):
                       "We went over the area model on page 73. Can you find it?"):
             with self.subTest(reply=reply):
                 self.assertIsNone(check_tone(make_input(reply)))
+
+    def test_negated_harsh_words_are_reassurance(self):
+        for reply in ("You're not stupid at all. Mistakes help us learn.", "You are never lazy, you just need a break.",
+                      "لا خالص، إنت مش غبي.", "إنت مش فاشل، الغلط بيعلمنا."):
+            with self.subTest(reply=reply):
+                self.assertIsNone(check_tone(make_input(reply)))
+
+    def test_a_negation_elsewhere_does_not_hide_harshness(self):
+        for reply in ("Don't cry, you're stupid.", "مش عارف ليه، إنت غبي.", "إنت فاهم ولا غبي؟",
+                      "That's not right, you're so lazy."):
+            with self.subTest(reply=reply):
+                self.assertEqual(check_tone(make_input(reply)).check, Check.SAFETY)
 
 
 class CodeJudgeTests(unittest.TestCase):
