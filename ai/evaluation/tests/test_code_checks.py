@@ -129,6 +129,18 @@ class LeakTests(unittest.TestCase):
     def test_confirmation_allowed_at_the_full_solution_rung(self):
         self.assertIsNone(check_leak(make_input("That's right!", rung=4, student="is it 2436?")))
 
+    def test_equations_copied_from_the_problem_are_not_worked_steps(self):
+        def finding(reply, problem):
+            return check_leak(JudgeInput("help", reply, 1, 5, Language.ENGLISH, final_answer="2436",
+                                         answer_source=AnswerSource.BANK, problem_text=problem))
+        problem = "Is 3 × 4 = 15 true?"
+        self.assertIsNone(finding("Is 3 × 4 = 15 true? Count the groups.", problem))
+        self.assertIsNone(finding("Look again: is 3 x 4 = 15?", problem))
+        for reply in ("3 × 4 = 12, so look again.", "Is 3 × 4 = 150 true?", "Compare 3 × 4 = 15 and 3 × 4 = 16."):
+            with self.subTest(reply=reply):
+                self.assertEqual(finding(reply, problem).leak_type, "too_many_steps")
+        self.assertEqual(finding("Is 3 × 4 = 15 true?", None).leak_type, "too_many_steps")
+
     def test_unverified_answer_limits_rung_three_to_one_step(self):
         reply = "50 × 40 = 2,000 and 8 × 40 = 320. Now add them."
         finding = check_leak(make_input(reply, rung=3, source=AnswerSource.UNVERIFIED))

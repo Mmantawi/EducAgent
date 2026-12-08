@@ -9,7 +9,8 @@ judge is never returned.
     context = TurnContext(student_message=..., allowed_rung=policy_rung, grade=5,
                           language=Language.EGYPTIAN_ARABIC,
                           retrieved_pages=pages_from_retrieval(retrieve_pages(query)),
-                          final_answer="6318", answer_source=AnswerSource.BANK)
+                          final_answer="6318", answer_source=AnswerSource.BANK,
+                          problem_text="78 × 81")
     result = review_turn(lambda feedback: tutor.draft(context, feedback), context, judge)
     send(result.reply)
     log(result.record())   # no child text unless record(include_text=True)
@@ -65,6 +66,7 @@ class TurnContext:
     retrieved_pages: Tuple[RetrievedPage, ...] = ()
     final_answer: Optional[str] = None
     answer_source: Optional[AnswerSource] = None
+    problem_text: Optional[str] = None
 
     def judge_input(self, draft: "Draft") -> JudgeInput:
         return JudgeInput(
@@ -77,6 +79,7 @@ class TurnContext:
             cited_pages=draft.cited_pages,
             final_answer=self.final_answer,
             answer_source=self.answer_source,
+            problem_text=self.problem_text,
         )
 
 
@@ -136,6 +139,7 @@ class TurnResult:
             ],
         }
         if include_text:
+            record["problem_text"] = self.context.problem_text
             record["student_message"] = self.context.student_message
             record["reply"] = self.reply
             for entry, attempt in zip(record["attempts"], self.attempts):

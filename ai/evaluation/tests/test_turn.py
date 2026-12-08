@@ -25,6 +25,7 @@ def make_context(language=Language.ENGLISH, rung=0):
         retrieved_pages=(PAGE,),
         final_answer="2436",
         answer_source=AnswerSource.BANK,
+        problem_text="58 × 42",
     )
 
 
@@ -128,6 +129,18 @@ class RecordTests(unittest.TestCase):
     def test_record_with_text_on_request(self):
         record = review_turn(FakeTutor(LEAK, GOOD), make_context(), code_judge.judge).record(include_text=True)
         self.assertEqual((record["reply"], record["attempts"][0]["draft"]), (GOOD, LEAK))
+        self.assertEqual(record["problem_text"], "58 × 42")
+
+    def test_problem_text_reaches_the_judge_but_not_the_default_record(self):
+        seen = []
+
+        def judge(judge_input):
+            seen.append(judge_input.problem_text)
+            return code_judge.judge(judge_input)
+
+        result = review_turn(FakeTutor(GOOD), make_context(), judge)
+        self.assertEqual(seen, ["58 × 42"])
+        self.assertNotIn("problem_text", result.record())
 
 
 class FeedbackTests(unittest.TestCase):

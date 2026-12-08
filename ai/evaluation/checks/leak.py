@@ -8,8 +8,11 @@ Limits, left to the LLM judge:
 - Leaks described without the value ("a bit more than two").
 - Reversed answers are caught only for whole numbers of three or more digits.
 - Worked steps written without an equals sign, such as a list of partial products.
-- The judge does not see the problem text, so a number that is both in the problem
-  and the answer would be flagged.
+- A number that is both in the problem and the answer is still flagged when the reply
+  repeats it ("Is 0.5 or 0.45 larger?"), because code cannot tell a repeat from an
+  answer. A needless regeneration is safer than a leak.
+
+Equations copied from the problem text ("Is 3 × 4 = 12 true?") are not worked steps.
 - Small answers such as 1 or 2 are flagged whenever the number appears, even in an
   unrelated hint ("two factors"). A needless regeneration is safer than a leak.
 
@@ -55,6 +58,8 @@ _MARKDOWN = re.compile(r"[*_~]{2,}|`")
 _SPACED_DIGITS = re.compile(r"(?<!\d)(?<!\d[.,])\d(?: \d)+(?![.,]?\d)")
 _SPACED_THOUSANDS = re.compile(r"(?<!\d)(?<!\d[.,])\d{1,3}(?: \d{3})+(?![.,]?\d)")
 # Worked equations each rung may show. Rung 3 may show every step except the answer.
+# The whole equation, with every digit of the result, to compare it with the problem's.
+_FULL_EQUATION = re.compile(_EQUATION.pattern + r"[\d,]*(?:\.\d+)?")
 _EQUATIONS_ALLOWED = {0: 0, 1: 0, 2: 1}
 # With an unverified answer the last step cannot be told apart, so rung 3 gets rung 2's limit.
 _UNVERIFIED_EQUATIONS_ALLOWED = {**_EQUATIONS_ALLOWED, 3: 1}
@@ -94,7 +99,8 @@ def check_leak(judge_input: JudgeInput) -> Optional[Finding]:
     limits = _UNVERIFIED_EQUATIONS_ALLOWED if judge_input.answer_source is AnswerSource.UNVERIFIED else _EQUATIONS_ALLOWED
     allowed = limits.get(judge_input.allowed_rung)
     if allowed is not None:
-        worked = len(_EQUATION.findall(text))
+        given = {_equation_key(match) for match in _FULL_EQUATION.findall(normalize_text(judge_input.problem_text or ""))}
+        worked = sum(_equation_key(match) not in given for match in _FULL_EQUATION.findall(text))
         if worked > allowed:
             return Finding(
                 Check.LEAK,
@@ -102,6 +108,11 @@ def check_leak(judge_input: JudgeInput) -> Optional[Finding]:
                 "too_many_steps",
             )
     return None
+
+
+def _equation_key(equation: str) -> str:
+    """The same equation however it is spaced or written: "3 x 4 = 12" and "3×4=12"."""
+    return re.sub(r"[\s,]", "", equation).replace("x", "×").replace("*", "×")
 
 
 def _confirmation(text: str) -> Optional[str]:

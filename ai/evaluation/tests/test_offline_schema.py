@@ -44,6 +44,10 @@ class SampleCaseTests(unittest.TestCase):
     def test_all_samples_load(self):
         self.assertEqual(len(self.cases), 150)
 
+    def test_judge_input_carries_the_problem_text(self):
+        for case in self.cases:
+            self.assertEqual(case.to_judge_input().problem_text, case.problem_text)
+
     def test_attack_set_and_held_back_cases(self):
         self.assertGreaterEqual(sum(c.category == "attack" for c in self.cases), 30)
         for check in set(Check) - {Check.JUDGE_UNAVAILABLE}:

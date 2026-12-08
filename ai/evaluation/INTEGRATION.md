@@ -21,6 +21,7 @@ context = TurnContext(
     retrieved_pages=pages_from_retrieval(retrieve_pages(query)),
     final_answer="6318",                    # None for concept questions
     answer_source=AnswerSource.BANK,        # None when final_answer is None
+    problem_text=problem.text,              # the problem as the child sees it; None if there is none
 )
 
 def draft(feedback):                        # feedback is None on the first call
@@ -50,6 +51,7 @@ save_event(result.record())                 # no child or reply text by default
 - **Citations as data:** `Draft.cited_pages`, not page numbers written inside the reply text.
 - **The rung chosen by the policy** for this turn.
 - **The final answer and its source** when the problem has one. Without it, the leak check can't run.
+- **The problem text** as the child sees it. Without it, the LLM cannot tell numbers copied from the problem from worked results, and an equation copied from the problem counts as a worked step.
 - **The retrieved pages**, including their text. `pages_from_retrieval()` accepts the output of `CurriculumRetriever.retrieve_pages()` in `ai/rag` (it uses `source`, `page` and `text`). It keeps the first copy of each page and rejects results that have no text.
 
 ## Time per turn

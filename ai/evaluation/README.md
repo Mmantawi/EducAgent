@@ -149,6 +149,7 @@ It fails if agreement is below 98% or if any correct answer is marked wrong.
 
 ## Inputs and outputs
 
-- **Input:** `JudgeInput` holds the student message, tutor reply, allowed rung, grade, language, retrieved and cited pages, and the final answer with its source when known.
+- **Input:** `JudgeInput` holds the student message, tutor reply, allowed rung, grade, language, retrieved and cited pages, the final answer with its source when known, and the problem text when there is one.
+- **Problem text:** the LLM sees it in a `<problem>` tag, so it can tell numbers copied from the problem from worked results. The code leak check does not count an equation copied from the problem ("Is 3 × 4 = 15 true?") as a worked step.
 - **Output:** `JudgeVerdict` holds the outcome (`pass`, `regenerate` or `fallback`), the layer that decided, the failed checks and a reason.
 - **Citations:** these use `(source, page)` to match the output of `CurriculumRetriever.retrieve_pages()` in `ai/rag/search.py`. Each result is a whole lesson section, and `page` is its first page.
