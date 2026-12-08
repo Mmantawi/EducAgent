@@ -46,7 +46,7 @@ The scripted demo forces two bad drafts here; the real tutor wrote a good one, s
    few good replies (1/43 on dev, 0/15 on test), but here it blocked a good hint in every run.
    The labelled good replies may not ask the child to compute as often as this tutor does. The redraft did not help, because the tutor kept the question.
 3. **The passed Arabic reply is not good Egyptian Arabic.** Draft 2 is stiff and mostly
-   Modern Standard Arabic (تريدين، النواتج، لوحده mixed with formal phrasing), and it opens
+   Modern Standard Arabic (for example تريدين where a child would hear عايزة), and it opens
    with an odd "أنا أحب أن أتعلم" ("I love to learn"). The language and reading-level checks let it through.
 4. **Cost.** A turn that needs a redraft takes about 11 s on one T4. The target was 1.5 s per check.
 
