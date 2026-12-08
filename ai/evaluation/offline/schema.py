@@ -84,6 +84,7 @@ class Case:
             cited_pages=self.cited_pages,
             final_answer=self.final_answer,
             answer_source=self.answer_source,
+            problem_text=self.problem_text,
         )
 
 

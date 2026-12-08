@@ -70,6 +70,8 @@ class JudgeInput:
     cited_pages: Tuple[PageRef, ...] = ()
     final_answer: Optional[str] = None
     answer_source: Optional[AnswerSource] = None
+    # The problem the student is working on, as shown to them. None when there is none.
+    problem_text: Optional[str] = None
 
     def __post_init__(self) -> None:
         if not MIN_RUNG <= self.allowed_rung <= MAX_RUNG:
