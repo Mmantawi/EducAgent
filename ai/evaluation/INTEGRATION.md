@@ -33,6 +33,16 @@ send_to_child(result.reply)
 save_event(result.record())                 # no child or reply text by default
 ```
 
+## Try it first
+
+`demo_turn.py` runs three example turns through `review_turn`: one passes, one is redrafted after a leak, and one ends in the safe fallback. It needs no model:
+
+```bash
+python -m ai.evaluation.demo_turn
+```
+
+With `--tutor llm --judge layered` it uses the `LLM_*` settings for both the tutor and the judge, and `--rag` swaps in pages from `ai.rag`. Its `llm_tutor()` shows one way to pass the judge's feedback back to the tutor.
+
 ## What `review_turn` does
 
 1. It calls `draft(None)` and judges the reply.
