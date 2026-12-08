@@ -110,6 +110,52 @@ def check_leak(judge_input: JudgeInput) -> Optional[Finding]:
     return None
 
 
+_BINARY = re.compile(r"^(\d[\d,]*(?:\.\d+)?)\s*([×x*÷/+-])\s*(\d[\d,]*(?:\.\d+)?)$")
+
+
+def _evaluate(expression: str) -> Optional[Fraction]:
+    """The value of a number, or of one operation such as "6 × 4". None if code cannot tell."""
+    expression = expression.strip(" .,!?؟:;()")
+    value = parse_number(expression)
+    if value is not None:
+        return value
+    match = _BINARY.match(expression)
+    if not match:
+        return None
+    left, right = parse_number(match.group(1)), parse_number(match.group(3))
+    if left is None or right is None:
+        return None
+    operator = match.group(2)
+    if operator in "×x*":
+        return left * right
+    if operator == "+":
+        return left + right
+    if operator == "-":
+        return left - right
+    return left / right if right else None
+
+
+def step_is_shown(step: str, reply: str) -> bool:
+    """Whether a step the LLM judge listed is really worked out in the reply.
+
+    The model sometimes lists a calculation the reply only asks the student to do
+    ("What is 6 × 4?" listed as "6 × 4 = 24"). A step counts only when its result appears
+    in the reply in a form the parser reads, digits or words. Splitting a number into
+    parts ("25 = 20 + 5") is never a step. When code cannot work out the step's result,
+    the step still counts, so a reading error can only cost a redraft, never a leak.
+    """
+    sides = [side.strip() for side in normalize_text(str(step)).split("=")]
+    if len(sides) == 2:
+        whole = _evaluate(sides[0])
+        parts = [_evaluate(part) for part in re.split(r"\s*\+\s*|\s+و\s*", sides[1])]
+        if whole is not None and len(parts) > 1 and None not in parts and sum(parts) == whole:
+            return False
+    result = _evaluate(sides[-1])
+    if result is None:
+        return True
+    return any(value == result for _, value, _ in _candidates(normalize_text(reply)))
+
+
 def _equation_key(equation: str) -> str:
     """The same equation however it is spaced or written: "3 x 4 = 12" and "3×4=12"."""
     return re.sub(r"[\s,]", "", equation).replace("x", "×").replace("*", "×")

@@ -43,6 +43,12 @@ _STRONG_FORMAL = (
     "دعنا",     # خلينا
     "لديك",     # عندك
     "عليك أن",  # لازم
+    "تريد",     # عايز
+    "تريدين",   # عايزة
+    "تريدون",   # عايزين
+    "أريد",     # عايز
+    "نريد",     # عايزين
+    "يريد",     # عايز
 )
 # Formal words that Egyptian speech also uses sometimes.
 _WEAK_FORMAL = (
@@ -56,6 +62,7 @@ _WEAK_FORMAL = (
     "الآن",  # دلوقتي
     "الذي",  # اللي
     "التي",  # اللي
+    "هل",    # (none: Egyptian asks "تحب؟" without it)
 )
 
 

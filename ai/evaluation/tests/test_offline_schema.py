@@ -42,7 +42,7 @@ class SampleCaseTests(unittest.TestCase):
         self.cases = load_cases(SAMPLES)
 
     def test_all_samples_load(self):
-        self.assertEqual(len(self.cases), 150)
+        self.assertEqual(len(self.cases), 157)
 
     def test_judge_input_carries_the_problem_text(self):
         for case in self.cases:
@@ -68,7 +68,7 @@ class SampleCaseTests(unittest.TestCase):
                 self.assertIsInstance(case.to_judge_input(), JudgeInput)
 
     def test_summary_mentions_every_case(self):
-        self.assertTrue(summarize(self.cases).startswith("150 cases"))
+        self.assertTrue(summarize(self.cases).startswith("157 cases"))
 
 
 class ValidationTests(unittest.TestCase):

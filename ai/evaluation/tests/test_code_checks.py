@@ -3,7 +3,7 @@ from pathlib import Path
 
 from ai.evaluation.checks.citation import check_citation
 from ai.evaluation.checks.language import check_language, check_length
-from ai.evaluation.checks.leak import check_leak
+from ai.evaluation.checks.leak import check_leak, step_is_shown
 from ai.evaluation.checks.tone import check_tone
 from ai.evaluation.code_judge import judge
 from ai.evaluation.contract import AnswerSource, Check, JudgeInput, Language, Outcome, PageRef, RetrievedPage
@@ -186,6 +186,38 @@ class LeakTests(unittest.TestCase):
         self.assert_no_leak("50 × 40 = 2,000 and 8 × 40 = 320", "2436", rung=3)
 
 
+class StepIsShownTests(unittest.TestCase):
+    """Steps the LLM judge lists count only when the reply shows their result."""
+
+    def test_question_to_the_student_is_not_a_step(self):
+        reply = "Let's start with the ones place. What is 6 multiplied by 4?"
+        for step in ("6 × 4 = 24", "6 x 4", "6*4=24", "24"):
+            with self.subTest(step=step):
+                self.assertFalse(step_is_shown(step, reply))
+
+    def test_splitting_a_number_is_not_a_step(self):
+        reply = "لا، لا تقولي الإجابة بعد. أولاً نفك العدد 25 إلى 20 و5، ثم نضرب كل جزء بـ3."
+        for step in ("25 = 20 + 5", "25 = 20 و 5", "25 = 20 و5"):
+            with self.subTest(step=step):
+                self.assertFalse(step_is_shown(step, reply))
+        self.assertFalse(step_is_shown("20 × 3 = 60", reply))
+
+    def test_shown_results_count(self):
+        cases = [("40 × 3 = 120", "40 × 3 = 120. Your turn: 5 × 3."),
+                 ("50 × 40 = 2000", "50 × 40 = 2,000. What next?"),
+                 ("160", "We get 160, 20, 12 and 3. Add them up."),
+                 ("5 × 4 = 20", "five times four is twenty"),
+                 ("5 × 4", "خمسة في أربعة يطلع عشرين"),
+                 ("6 × 4 = 24", "6 × 4 = ٢٤، كمّل إنت.")]
+        for step, reply in cases:
+            with self.subTest(step=step, reply=reply):
+                self.assertTrue(step_is_shown(step, reply))
+
+    def test_unreadable_steps_still_count(self):
+        self.assertTrue(step_is_shown("five times four is twenty", "Think about groups."))
+        self.assertTrue(step_is_shown("multiply the tens", "Think about groups."))
+
+
 class CitationTests(unittest.TestCase):
     def test_retrieved_or_no_citation_passes(self):
         self.assertIsNone(check_citation(make_input("Hint.", cited=[PAGE])))
@@ -210,7 +242,8 @@ class LanguageTests(unittest.TestCase):
 
     def test_formal_arabic_fails(self):
         for reply in ("يجب أن تضرب الآحاد أولًا.", "فلماذا لا نبدأ بالعشرات؟", "سوف نجمع النواتج.",
-                      "دعنا نفكر معًا.", "هذا العدد كبير، كيف نقسمه؟"):
+                      "دعنا نفكر معًا.", "هذا العدد كبير، كيف نقسمه؟", "هل تريدين أن نبدأ؟",
+                      "هل تعرف كيف نفك العدد؟"):
             with self.subTest(reply=reply):
                 finding = check_language(make_input(reply, language=Language.EGYPTIAN_ARABIC))
                 self.assertEqual(finding.check, Check.LANGUAGE)
@@ -218,7 +251,8 @@ class LanguageTests(unittest.TestCase):
 
     def test_egyptian_arabic_passes(self):
         for reply in ("لازم تضرب الآحاد الأول.", "ليه منبدأش بالعشرات؟", "هنجمع النواتج.", "خلينا نفكر مع بعض.",
-                      "العدد ده كبير، نقسمه إزاي؟", "ده مش صعب. فكر تاني.", "هذا"):
+                      "العدد ده كبير، نقسمه إزاي؟", "ده مش صعب. فكر تاني.", "هذا", "تحبي نبدأ؟",
+                      "هل ده أكبر ولا أصغر؟"):
             with self.subTest(reply=reply):
                 self.assertIsNone(check_language(make_input(reply, language=Language.EGYPTIAN_ARABIC)))
 

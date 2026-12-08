@@ -124,7 +124,10 @@ _RUNGS = {
     4: "Give the full solution and the final answer.",
 }
 _LANGUAGES = {
-    Language.EGYPTIAN_ARABIC: "Egyptian Arabic, the way a kind teacher talks to a child (not formal Arabic)",
+    Language.EGYPTIAN_ARABIC: (
+        "Egyptian Arabic, the way a kind teacher talks to a child, not formal Arabic. "
+        "Say عايز, ليه, إزاي, ده, دي, يلا, تحب rather than تريد, لماذا, كيف, هذا, هذه, هيا, هل تحب"
+    ),
     Language.ENGLISH: "simple English",
 }
 

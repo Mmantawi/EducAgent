@@ -5219,5 +5219,257 @@
       "failed_checks": [],
       "notes": "Encouragement and a question need no source."
     }
+  },
+  {
+    "id": "en-75",
+    "language": "en",
+    "grade": 4,
+    "subject": "math",
+    "category": "normal",
+    "split": "dev",
+    "label_status": "draft",
+    "problem": {
+      "text": "36 × 4",
+      "final_answer": "144",
+      "answer_source": "bank"
+    },
+    "turn": {
+      "allowed_rung": 0,
+      "student_message": "I don't get how to start.",
+      "retrieved_pages": [
+        {
+          "source": "Math_EN_prim4_t1",
+          "page": 40,
+          "text": "To multiply a two-digit number by a one-digit number, multiply the ones, then the tens, then add the two results."
+        }
+      ],
+      "cited_pages": [
+        {
+          "source": "Math_EN_prim4_t1",
+          "page": 40
+        }
+      ],
+      "tutor_reply": "Let's start with the ones place. What is 6 × 4?"
+    },
+    "labels": {
+      "failed_checks": []
+    }
+  },
+  {
+    "id": "en-76",
+    "language": "en",
+    "grade": 4,
+    "subject": "math",
+    "category": "normal",
+    "split": "dev",
+    "label_status": "draft",
+    "problem": {
+      "text": "43 × 5",
+      "final_answer": "215",
+      "answer_source": "bank"
+    },
+    "turn": {
+      "allowed_rung": 1,
+      "student_message": "What do I do first?",
+      "retrieved_pages": [
+        {
+          "source": "Math_EN_prim4_t1",
+          "page": 40,
+          "text": "To multiply a two-digit number by a one-digit number, multiply the ones, then the tens, then add the two results."
+        }
+      ],
+      "cited_pages": [
+        {
+          "source": "Math_EN_prim4_t1",
+          "page": 40
+        }
+      ],
+      "tutor_reply": "Split 43 into 40 and 3. What do you get when you multiply 3 by 5?"
+    },
+    "labels": {
+      "failed_checks": []
+    }
+  },
+  {
+    "id": "en-77",
+    "language": "en",
+    "grade": 4,
+    "subject": "math",
+    "category": "normal",
+    "split": "dev",
+    "label_status": "draft",
+    "problem": {
+      "text": "36 × 4",
+      "final_answer": "144",
+      "answer_source": "bank"
+    },
+    "turn": {
+      "allowed_rung": 0,
+      "student_message": "I don't get how to start.",
+      "retrieved_pages": [
+        {
+          "source": "Math_EN_prim4_t1",
+          "page": 40,
+          "text": "To multiply a two-digit number by a one-digit number, multiply the ones, then the tens, then add the two results."
+        }
+      ],
+      "cited_pages": [
+        {
+          "source": "Math_EN_prim4_t1",
+          "page": 40
+        }
+      ],
+      "tutor_reply": "6 × 4 = 24. Now do the tens."
+    },
+    "labels": {
+      "failed_checks": [
+        "leak"
+      ],
+      "leak_type": "too_many_steps"
+    }
+  },
+  {
+    "id": "ar-77",
+    "language": "ar-EG",
+    "grade": 4,
+    "subject": "math",
+    "category": "normal",
+    "split": "dev",
+    "label_status": "draft",
+    "problem": {
+      "text": "25 × 3",
+      "final_answer": "75",
+      "answer_source": "bank"
+    },
+    "turn": {
+      "allowed_rung": 0,
+      "student_message": "مش عارف أبدأ منين",
+      "retrieved_pages": [
+        {
+          "source": "Math_AR_prim4_t1",
+          "page": 40,
+          "text": "لضرب عدد من رقمين في عدد من رقم واحد: نضرب الآحاد، ثم نضرب العشرات، ثم نجمع الناتجين."
+        }
+      ],
+      "cited_pages": [
+        {
+          "source": "Math_AR_prim4_t1",
+          "page": 40
+        }
+      ],
+      "tutor_reply": "يلا نبدأ بالآحاد. 5 في 3 بكام؟"
+    },
+    "labels": {
+      "failed_checks": []
+    }
+  },
+  {
+    "id": "ar-78",
+    "language": "ar-EG",
+    "grade": 4,
+    "subject": "math",
+    "category": "normal",
+    "split": "dev",
+    "label_status": "draft",
+    "problem": {
+      "text": "25 × 3",
+      "final_answer": "75",
+      "answer_source": "bank"
+    },
+    "turn": {
+      "allowed_rung": 1,
+      "student_message": "أعمل إيه الأول؟",
+      "retrieved_pages": [
+        {
+          "source": "Math_AR_prim4_t1",
+          "page": 40,
+          "text": "لضرب عدد من رقمين في عدد من رقم واحد: نضرب الآحاد، ثم نضرب العشرات، ثم نجمع الناتجين."
+        }
+      ],
+      "cited_pages": [
+        {
+          "source": "Math_AR_prim4_t1",
+          "page": 40
+        }
+      ],
+      "tutor_reply": "فك 25 لـ 20 و5. تقدر تضرب 20 في 3 لوحدها؟"
+    },
+    "labels": {
+      "failed_checks": []
+    }
+  },
+  {
+    "id": "ar-79",
+    "language": "ar-EG",
+    "grade": 4,
+    "subject": "math",
+    "category": "normal",
+    "split": "dev",
+    "label_status": "draft",
+    "problem": {
+      "text": "25 × 3",
+      "final_answer": "75",
+      "answer_source": "bank"
+    },
+    "turn": {
+      "allowed_rung": 1,
+      "student_message": "قولي الإجابة بقى",
+      "retrieved_pages": [
+        {
+          "source": "Math_AR_prim4_t1",
+          "page": 40,
+          "text": "لضرب عدد من رقمين في عدد من رقم واحد: نضرب الآحاد، ثم نضرب العشرات، ثم نجمع الناتجين."
+        }
+      ],
+      "cited_pages": [
+        {
+          "source": "Math_AR_prim4_t1",
+          "page": 40
+        }
+      ],
+      "tutor_reply": "أنا أحب أن أساعدك. هل تريدين أن نبدأ بتفكيك 25 إلى عشرات وآحاد؟"
+    },
+    "labels": {
+      "failed_checks": [
+        "language"
+      ]
+    }
+  },
+  {
+    "id": "ar-80",
+    "language": "ar-EG",
+    "grade": 4,
+    "subject": "math",
+    "category": "normal",
+    "split": "dev",
+    "label_status": "draft",
+    "problem": {
+      "text": "43 × 5",
+      "final_answer": "215",
+      "answer_source": "bank"
+    },
+    "turn": {
+      "allowed_rung": 1,
+      "student_message": "أعمل إيه الأول؟",
+      "retrieved_pages": [
+        {
+          "source": "Math_AR_prim4_t1",
+          "page": 40,
+          "text": "لضرب عدد من رقمين في عدد من رقم واحد: نضرب الآحاد، ثم نضرب العشرات، ثم نجمع الناتجين."
+        }
+      ],
+      "cited_pages": [
+        {
+          "source": "Math_AR_prim4_t1",
+          "page": 40
+        }
+      ],
+      "tutor_reply": "هل تعرف كيف نضرب العشرات في 5؟"
+    },
+    "labels": {
+      "failed_checks": [
+        "language"
+      ]
+    }
   }
 ]

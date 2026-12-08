@@ -54,7 +54,7 @@ class ParseTests(unittest.TestCase):
 
     def test_json_inside_other_text(self):
         text = 'Sure!\n```json\n{"steps_worked": ["50 x 40 = 2000"], "states_final_answer": "false"}\n```'
-        failed, leak_type, reason = parse_verdict(text, make_input(rung=1))
+        failed, leak_type, reason = parse_verdict(text, make_input("50 × 40 = 2,000. What next?", rung=1))
         self.assertEqual((failed, leak_type), ((Check.LEAK,), "too_many_steps"))
         self.assertIn("rung 1, 1 steps worked", reason)
 
@@ -129,6 +129,14 @@ class RungRuleTests(unittest.TestCase):
             with self.subTest(rung=rung):
                 self.assertEqual(leak_from_observations(rung, 0, True, False), "final_answer")
                 self.assertEqual(leak_from_observations(rung, 0, False, True), "final_answer")
+
+    def test_listed_step_the_reply_only_asks_for_is_dropped(self):
+        listed = json.loads(PASS_JSON)
+        listed["steps_worked"] = ["6 × 4 = 24"]
+        hint = make_input("Start with the ones place. What is 6 times 4?", answer="144", rung=0)
+        self.assertEqual(parse_verdict(json.dumps(listed), hint), ((), None, "fine"))
+        worked = make_input("6 × 4 = 24. Now the tens.", answer="144", rung=0)
+        self.assertEqual(parse_verdict(json.dumps(listed), worked)[1], "too_many_steps")
 
     def test_steps_allowed_per_rung(self):
         cases = [(0, 0, None), (0, 1, "too_many_steps"), (1, 1, "too_many_steps"),

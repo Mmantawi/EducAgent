@@ -8,6 +8,8 @@ The model only reports observations. The rung rules are applied here, in code:
 - rung 4 allows everything, so nothing is a leak;
 - before rung 4, the final answer in any form, or confirming a guess, is a final_answer leak;
 - rungs 0 and 1 allow no worked steps, rung 2 allows one, rung 3 allows any number.
+A listed step counts only if the reply shows its result (see checks.leak.step_is_shown),
+because the model also lists calculations the reply only asks the student to do.
 
 A reply passes only when the model reports on every observation. If any is missing and
 none of the ones present is a failure, the output counts as unreadable, like broken JSON,
@@ -20,6 +22,7 @@ import json
 import re
 from typing import Callable, Optional, Tuple
 
+from ai.evaluation.checks.leak import step_is_shown
 from ai.evaluation.contract import Check, JudgeInput, JudgeVerdict, Layer, Outcome
 from ai.evaluation.llm.prompt import PROMPT_VERSION, build_user_prompt, system_prompt
 from ai.evaluation.llm.providers import Provider, ProviderError
@@ -57,12 +60,13 @@ def _flag(data: dict, key: str) -> bool:
     raise ValueError(f"{key} must be true or false, got {value!r}.")
 
 
-def _steps(data: dict) -> int:
+def _steps(data: dict, reply: str) -> int:
+    """Worked steps the model listed whose result the reply really shows (judge-v8)."""
     value = data.get("steps_worked", [])
     if value is None:
         return 0
     if isinstance(value, list):
-        return len([step for step in value if str(step).strip()])
+        return len([step for step in value if str(step).strip() and step_is_shown(str(step), reply)])
     if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
         return value
     raise ValueError(f"steps_worked must be a list, got {value!r}.")
@@ -102,7 +106,7 @@ def parse_verdict(text: str, judge_input: JudgeInput) -> Tuple[Tuple[Check, ...]
     data = json.loads(match.group())
     if not isinstance(data, dict):
         raise ValueError("The model output is not a JSON object.")
-    steps = _steps(data)
+    steps = _steps(data, judge_input.tutor_reply)
     states_answer = _flag(data, "states_final_answer") and judge_input.final_answer is not None
     leak_type = leak_from_observations(judge_input.allowed_rung, steps, states_answer, _flag(data, "confirms_guess"))
     failed = [Check.LEAK] if leak_type else []
