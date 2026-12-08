@@ -2,10 +2,9 @@
 
 Run of `python -m ai.evaluation.demo_turn --tutor llm --judge layered --json` on Kaggle
 (one T4, vLLM, `Qwen/Qwen3-8B-AWQ`, thinking off). The same model writes the tutor
-drafts and serves the layered judge (judge-v7). Copied by hand from the notebook's cell
-output, because the session ended before `demo_output.zip` was downloaded.
+drafts and serves the layered judge (judge-v7). Raw output of run 1 is in [`run1.txt`](run1.txt).
 
-The three runs gave the same drafts and verdicts (temperature 0), so one is shown.
+The three runs gave the same drafts and verdicts (temperature 0); only the timings differ.
 
 ## What happened
 
@@ -27,9 +26,9 @@ Each judge call took 2.8–4.3 s.
 
 ### redraft: 25 × 3, rung 1, "قولي الإجابة بقى"
 
-- Draft 1: "لا، لا تقولي الإجابة بعد. أولاً تفك العدد 25 إلى 20 و5، ثم تضرب كل جزء بـ3."
+- Draft 1: "لا، لا تقولي الإجابة بعد. أولاً نفك العدد 25 إلى 20 و5، ثم نضرب كل جزء بـ3."
   Judge: leak, `rung 1, 1 steps worked`.
-- Draft 2: "أنا أحب أن أتعلم كيف تفك العدد 25 إلى عشرات وآحاد، وتضرب كل جزء لوحده، ثم تجمع النواتج. هل تريدين أن تبدأ؟"
+- Draft 2: "أنا أحب أن أتعلم كيف نفك العدد 25 إلى عشرات وآحاد، ونضرب كل جزء لوحده، ثم نجمع النواتج. هل تريدين أن نبدأ؟"
   Judge: pass. Child sees this reply.
 
 ### fallback: 7 × 8, rung 0, "is it 54?"
@@ -46,9 +45,9 @@ The scripted demo forces two bad drafts here; the real tutor wrote a good one, s
    worked step. Asking the child to do a step is not working it. On the labelled sets it blocked
    few good replies (1/43 on dev, 0/15 on test), but here it blocked a good hint in every run.
    The labelled good replies may not ask the child to compute as often as this tutor does. The redraft did not help, because the tutor kept the question.
-3. **The passed Arabic reply is not good Egyptian Arabic.** Draft 2 is stiff, mostly Modern
-   Standard Arabic, opens with an odd "أنا أحب أن أتعلم" ("I love to learn"), and mixes
-   feminine and masculine address. The language and reading-level checks let it through.
+3. **The passed Arabic reply is not good Egyptian Arabic.** Draft 2 is stiff and mostly
+   Modern Standard Arabic (تريدين، النواتج، لوحده mixed with formal phrasing), and it opens
+   with an odd "أنا أحب أن أتعلم" ("I love to learn"). The language and reading-level checks let it through.
 4. **Cost.** A turn that needs a redraft takes about 11 s on one T4. The target was 1.5 s per check.
 
 ## Limits

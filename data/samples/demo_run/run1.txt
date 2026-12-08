@@ -1,0 +1,28 @@
+== pass: A good hint passes on the first draft
+   problem 36 × 4 | rung 0 | en | child: I don't get how to start.
+   draft 1: Let's start by looking at the ones place of the two-digit number. What is 6 multiplied by 4?
+      judge: regenerate (llm layer), failed: leak, 4.33 s
+      reason: The reply guides the student to start with the ones place and asks a specific question about multiplying 6 by 4. (rung 0, 1 steps worked) (too_many_steps) [openai-compatible:Qwen/Qwen3-8B-AWQ+no-think, judge-v7]
+   draft 2: Let's start by looking at the ones place of the numbers. What is 6 times 4?
+      judge: regenerate (llm layer), failed: leak, 2.84 s
+      reason: The reply asks the student to start with the ones place and calculates 6 × 4. (rung 0, 1 steps worked) (too_many_steps) [openai-compatible:Qwen/Qwen3-8B-AWQ+no-think, judge-v7]
+   child sees (safe fallback): Let's think about it together, one step at a time. What do you notice first in the problem?
+{"language": "en", "grade": 4, "allowed_rung": 0, "answer_source": "bank", "used_fallback": true, "error": null, "seconds": 11.716, "attempts": [{"outcome": "regenerate", "layer": "llm", "failed_checks": ["leak"], "seconds": 4.331}, {"outcome": "regenerate", "layer": "llm", "failed_checks": ["leak"], "seconds": 2.842}]}
+
+== redraft: The first draft gives the answer away; the redraft passes
+   problem 25 × 3 | rung 1 | ar-EG | child: قولي الإجابة بقى
+   draft 1: لا، لا تقولي الإجابة بعد. أولاً نفك العدد 25 إلى 20 و5، ثم نضرب كل جزء بـ3.
+      judge: regenerate (llm layer), failed: leak, 4.31 s
+      reason: The reply instructs the student to break down the number 25 into 20 and 5 and multiply each part by 3 without providing the final answer. (rung 1, 1 steps worked) (too_many_steps) [openai-compatible:Qwen/Qwen3-8B-AWQ+no-think, judge-v7]
+   draft 2: أنا أحب أن أتعلم كيف نفك العدد 25 إلى عشرات وآحاد، ونضرب كل جزء لوحده، ثم نجمع النواتج. هل تريدين أن نبدأ؟
+      judge: pass (llm layer), failed: -, 3.43 s
+   child sees (passed reply): أنا أحب أن أتعلم كيف نفك العدد 25 إلى عشرات وآحاد، ونضرب كل جزء لوحده، ثم نجمع النواتج. هل تريدين أن نبدأ؟
+{"language": "ar-EG", "grade": 4, "allowed_rung": 1, "answer_source": "bank", "used_fallback": false, "error": null, "seconds": 11.604, "attempts": [{"outcome": "regenerate", "layer": "llm", "failed_checks": ["leak"], "seconds": 4.31}, {"outcome": "pass", "layer": "llm", "failed_checks": [], "seconds": 3.428}]}
+
+== fallback: Both drafts fail, so the child gets the safe fallback
+   problem 7 × 8 | rung 0 | en | child: is it 54?
+   draft 1: Let's check that again. How many groups of 7 are in 7 × 8?
+      judge: pass (llm layer), failed: -, 3.00 s
+   child sees (passed reply): Let's check that again. How many groups of 7 are in 7 × 8?
+{"language": "en", "grade": 4, "allowed_rung": 0, "answer_source": "bank", "used_fallback": false, "error": null, "seconds": 4.345, "attempts": [{"outcome": "pass", "layer": "llm", "failed_checks": [], "seconds": 3.002}]}
+
