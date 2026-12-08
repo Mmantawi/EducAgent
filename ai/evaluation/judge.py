@@ -8,7 +8,7 @@ Rules:
 
 For the scoring command, env_judge builds the LLM provider from environment variables
 (see llm/providers.py), and env_llm_only scores the LLM layer on its own:
-    LLM_PROVIDER=ollama LLM_MODEL=qwen2.5:7b-instruct \\
+    LLM_PROVIDER=ollama LLM_MODEL=qwen3:8b LLM_THINKING=off \\
         python -m ai.evaluation.offline.run_judge_eval data/samples/judge_cases.json --judge ai.evaluation.judge:env_judge
 """
 from __future__ import annotations

@@ -76,11 +76,11 @@ What code cannot do, and the LLM judge will: grounding, Egyptian Arabic versus f
 
 The LLM checks what code cannot: grounding, Egyptian versus formal Arabic, leaks without the number, steps written in words, and tone. It runs only when every code check passes, so it can never overrule a code failure. If the model times out or its output cannot be read, it retries once and then returns `fallback` with `judge_unavailable`, never a pass. Output that leaves out any observation (for example `{}`) counts as unreadable unless it reports a failure, so a missing field can never pass a reply.
 
-Choose the model with environment variables, then score:
+Choose the model with environment variables, then score. The recommended model is **Qwen3-8B with thinking off** (Apache-2.0). On 103 dev cases it caught more bad replies than Qwen2.5-7B (49/60 against 43/60), with 1 good reply wrongly rejected; on a Kaggle T4 it takes about 2.5 s per check as 4-bit AWQ on vLLM. Thinking on was 5x slower and no more accurate.
 
 ```bash
 export LLM_PROVIDER=ollama              # or openai, or transformers
-export LLM_MODEL=qwen2.5:7b-instruct
+export LLM_MODEL=qwen3:8b LLM_THINKING=off
 python -m ai.evaluation.offline.run_judge_eval data/samples/judge_cases.json --judge ai.evaluation.judge:env_judge
 ```
 
