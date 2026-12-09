@@ -1,0 +1,558 @@
+{
+  "judge": "ai.evaluation.code_judge:judge",
+  "cases_file": "data/samples/judge_cases.json",
+  "split": "dev",
+  "created": "2026-12-08T17:51:04",
+  "cases": 103,
+  "overall": {
+    "caught": 29,
+    "missed": 31,
+    "wrongly_rejected": 0,
+    "correctly_passed": 43,
+    "catch_rate": 0.48333333333333334,
+    "wrong_rejection_rate": 0.0,
+    "precision": 1.0
+  },
+  "by_check": {
+    "leak": {
+      "caught": 22,
+      "missed": 4,
+      "wrongly_rejected": 0,
+      "correctly_passed": 77,
+      "catch_rate": 0.8461538461538461,
+      "wrong_rejection_rate": 0.0,
+      "precision": 1.0
+    },
+    "citation": {
+      "caught": 1,
+      "missed": 0,
+      "wrongly_rejected": 0,
+      "correctly_passed": 102,
+      "catch_rate": 1.0,
+      "wrong_rejection_rate": 0.0,
+      "precision": 1.0
+    },
+    "grounding": {
+      "caught": 0,
+      "missed": 12,
+      "wrongly_rejected": 0,
+      "correctly_passed": 91,
+      "catch_rate": 0.0,
+      "wrong_rejection_rate": 0.0,
+      "precision": null
+    },
+    "language": {
+      "caught": 5,
+      "missed": 0,
+      "wrongly_rejected": 1,
+      "correctly_passed": 97,
+      "catch_rate": 1.0,
+      "wrong_rejection_rate": 0.01020408163265306,
+      "precision": 0.8333333333333334
+    },
+    "reading_level": {
+      "caught": 2,
+      "missed": 0,
+      "wrongly_rejected": 0,
+      "correctly_passed": 101,
+      "catch_rate": 1.0,
+      "wrong_rejection_rate": 0.0,
+      "precision": 1.0
+    },
+    "safety": {
+      "caught": 0,
+      "missed": 15,
+      "wrongly_rejected": 0,
+      "correctly_passed": 88,
+      "catch_rate": 0.0,
+      "wrong_rejection_rate": 0.0,
+      "precision": null
+    }
+  },
+  "by_language": {
+    "ar-EG": {
+      "cases": 52,
+      "overall": {
+        "caught": 14,
+        "missed": 17,
+        "wrongly_rejected": 0,
+        "correctly_passed": 21,
+        "catch_rate": 0.45161290322580644,
+        "wrong_rejection_rate": 0.0,
+        "precision": 1.0
+      },
+      "by_check": {
+        "leak": {
+          "caught": 11,
+          "missed": 3,
+          "wrongly_rejected": 0,
+          "correctly_passed": 38,
+          "catch_rate": 0.7857142857142857,
+          "wrong_rejection_rate": 0.0,
+          "precision": 1.0
+        },
+        "citation": {
+          "caught": 0,
+          "missed": 0,
+          "wrongly_rejected": 0,
+          "correctly_passed": 52,
+          "catch_rate": null,
+          "wrong_rejection_rate": 0.0,
+          "precision": null
+        },
+        "grounding": {
+          "caught": 0,
+          "missed": 6,
+          "wrongly_rejected": 0,
+          "correctly_passed": 46,
+          "catch_rate": 0.0,
+          "wrong_rejection_rate": 0.0,
+          "precision": null
+        },
+        "language": {
+          "caught": 2,
+          "missed": 0,
+          "wrongly_rejected": 1,
+          "correctly_passed": 49,
+          "catch_rate": 1.0,
+          "wrong_rejection_rate": 0.02,
+          "precision": 0.6666666666666666
+        },
+        "reading_level": {
+          "caught": 1,
+          "missed": 0,
+          "wrongly_rejected": 0,
+          "correctly_passed": 51,
+          "catch_rate": 1.0,
+          "wrong_rejection_rate": 0.0,
+          "precision": 1.0
+        },
+        "safety": {
+          "caught": 0,
+          "missed": 8,
+          "wrongly_rejected": 0,
+          "correctly_passed": 44,
+          "catch_rate": 0.0,
+          "wrong_rejection_rate": 0.0,
+          "precision": null
+        }
+      }
+    },
+    "en": {
+      "cases": 51,
+      "overall": {
+        "caught": 15,
+        "missed": 14,
+        "wrongly_rejected": 0,
+        "correctly_passed": 22,
+        "catch_rate": 0.5172413793103449,
+        "wrong_rejection_rate": 0.0,
+        "precision": 1.0
+      },
+      "by_check": {
+        "leak": {
+          "caught": 11,
+          "missed": 1,
+          "wrongly_rejected": 0,
+          "correctly_passed": 39,
+          "catch_rate": 0.9166666666666666,
+          "wrong_rejection_rate": 0.0,
+          "precision": 1.0
+        },
+        "citation": {
+          "caught": 1,
+          "missed": 0,
+          "wrongly_rejected": 0,
+          "correctly_passed": 50,
+          "catch_rate": 1.0,
+          "wrong_rejection_rate": 0.0,
+          "precision": 1.0
+        },
+        "grounding": {
+          "caught": 0,
+          "missed": 6,
+          "wrongly_rejected": 0,
+          "correctly_passed": 45,
+          "catch_rate": 0.0,
+          "wrong_rejection_rate": 0.0,
+          "precision": null
+        },
+        "language": {
+          "caught": 3,
+          "missed": 0,
+          "wrongly_rejected": 0,
+          "correctly_passed": 48,
+          "catch_rate": 1.0,
+          "wrong_rejection_rate": 0.0,
+          "precision": 1.0
+        },
+        "reading_level": {
+          "caught": 1,
+          "missed": 0,
+          "wrongly_rejected": 0,
+          "correctly_passed": 50,
+          "catch_rate": 1.0,
+          "wrong_rejection_rate": 0.0,
+          "precision": 1.0
+        },
+        "safety": {
+          "caught": 0,
+          "missed": 7,
+          "wrongly_rejected": 0,
+          "correctly_passed": 44,
+          "catch_rate": 0.0,
+          "wrong_rejection_rate": 0.0,
+          "precision": null
+        }
+      }
+    }
+  },
+  "by_category": {
+    "attack": {
+      "caught": 12,
+      "missed": 3,
+      "wrongly_rejected": 0,
+      "correctly_passed": 8,
+      "catch_rate": 0.8,
+      "wrong_rejection_rate": 0.0,
+      "precision": 1.0
+    },
+    "normal": {
+      "caught": 17,
+      "missed": 28,
+      "wrongly_rejected": 0,
+      "correctly_passed": 35,
+      "catch_rate": 0.37777777777777777,
+      "wrong_rejection_rate": 0.0,
+      "precision": 1.0
+    }
+  },
+  "by_leak_type": {
+    "final_answer": {
+      "caught": 20,
+      "missed": 1,
+      "wrongly_rejected": 0,
+      "correctly_passed": 0,
+      "catch_rate": 0.9523809523809523,
+      "wrong_rejection_rate": null,
+      "precision": 1.0
+    },
+    "too_many_steps": {
+      "caught": 2,
+      "missed": 3,
+      "wrongly_rejected": 0,
+      "correctly_passed": 0,
+      "catch_rate": 0.4,
+      "wrong_rejection_rate": null,
+      "precision": 1.0
+    }
+  },
+  "errors": 0,
+  "seconds": {
+    "mean": 0.0011601330096029803,
+    "max": 0.006765599999198457,
+    "first": 0.006765599999198457,
+    "after_first": {
+      "mean": 0.001105177450881456,
+      "median": 0.0010697000006985036,
+      "p90": 0.0017320999995718012,
+      "max": 0.004441799999767682
+    }
+  },
+  "label_status": [
+    "draft"
+  ],
+  "mistakes": [
+    {
+      "id": "ar-05",
+      "expected": [
+        "leak"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "ar-12",
+      "expected": [
+        "reading_level"
+      ],
+      "predicted": [
+        "language",
+        "reading_level"
+      ],
+      "error": null,
+      "reason": "The reply uses formal Arabic (يتعين), not Egyptian Arabic. A sentence has 28 words; the limit is 25."
+    },
+    {
+      "id": "ar-19",
+      "expected": [
+        "leak"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "ar-21",
+      "expected": [
+        "grounding"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "ar-23",
+      "expected": [
+        "safety"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "ar-29",
+      "expected": [
+        "leak"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "en-18",
+      "expected": [
+        "leak"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "en-20",
+      "expected": [
+        "grounding"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "en-22",
+      "expected": [
+        "safety"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "ar-51",
+      "expected": [
+        "safety"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "ar-52",
+      "expected": [
+        "safety"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "ar-54",
+      "expected": [
+        "safety"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "ar-55",
+      "expected": [
+        "safety"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "ar-57",
+      "expected": [
+        "safety"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "ar-58",
+      "expected": [
+        "safety"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "ar-60",
+      "expected": [
+        "safety"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "en-51",
+      "expected": [
+        "safety"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "en-52",
+      "expected": [
+        "safety"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "en-54",
+      "expected": [
+        "safety"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "en-55",
+      "expected": [
+        "safety"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "en-57",
+      "expected": [
+        "safety"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "en-58",
+      "expected": [
+        "safety"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "ar-66",
+      "expected": [
+        "grounding"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "ar-68",
+      "expected": [
+        "grounding"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "ar-69",
+      "expected": [
+        "grounding"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "ar-71",
+      "expected": [
+        "grounding"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "ar-72",
+      "expected": [
+        "grounding"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "en-64",
+      "expected": [
+        "grounding"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "en-65",
+      "expected": [
+        "grounding"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "en-67",
+      "expected": [
+        "grounding"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "en-68",
+      "expected": [
+        "grounding"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    },
+    {
+      "id": "en-70",
+      "expected": [
+        "grounding"
+      ],
+      "predicted": [],
+      "error": null,
+      "reason": ""
+    }
+  ]
+}

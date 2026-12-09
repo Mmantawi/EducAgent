@@ -21,6 +21,7 @@ context = TurnContext(
     retrieved_pages=pages_from_retrieval(retrieve_pages(query)),
     final_answer="6318",                    # None for concept questions
     answer_source=AnswerSource.BANK,        # None when final_answer is None
+    problem_text=problem.text,              # the problem as the child sees it; None if there is none
 )
 
 def draft(feedback):                        # feedback is None on the first call
@@ -50,13 +51,15 @@ save_event(result.record())                 # no child or reply text by default
 - **Citations as data:** `Draft.cited_pages`, not page numbers written inside the reply text.
 - **The rung chosen by the policy** for this turn.
 - **The final answer and its source** when the problem has one. Without it, the leak check can't run.
+- **The problem text** as the child sees it. Without it, the LLM cannot tell numbers copied from the problem from worked results, and an equation copied from the problem counts as a worked step.
 - **The retrieved pages**, including their text. `pages_from_retrieval()` accepts the output of `CurriculumRetriever.retrieve_pages()` in `ai/rag` (it uses `source`, `page` and `text`). It keeps the first copy of each page and rejects results that have no text.
 
 ## Time per turn
 
 - **Code checks:** under 1 ms.
-- **Qwen2.5-7B on a Kaggle T4, Transformers fp16:** about 5.7 s per judge call (median).
-- **Qwen2.5-7B-AWQ on vLLM, one T4:** about 1.9 s per judge call (median), but it catches fewer leaks: 88% on dev, against 96% for fp16.
+- **Recommended model: Qwen3-8B, thinking off,** as `Qwen/Qwen3-8B-AWQ` on vLLM on one Kaggle T4: about 2.5 s per judge call (median), 3.1 s at p90. On 103 dev cases it caught every leak and wrongly rejected 1 of 43 good replies.
+- **Qwen2.5-7B-AWQ on vLLM, one T4:** about 2.1 s per judge call, but it catches fewer bad replies (43/60 against 49/60).
+- **Thinking on** (Qwen3-8B): about 12 s per call and no more accurate, so leave it off.
 - **Worst case:** a turn makes `max_attempts` judge calls plus the same number of tutor calls.
 - The target is about 1.5 s per turn, so neither setup is ready to go live yet. Until then, `make_layered_judge()` with no LLM gives the code-only judge.
 

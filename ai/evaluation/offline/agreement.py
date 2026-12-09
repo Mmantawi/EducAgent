@@ -46,16 +46,19 @@ class SecondLabel:
 def pick_cases(cases: Sequence[Case], size: int = DEFAULT_SIZE, seed: int = DEFAULT_SEED) -> List[Case]:
     """Pick dev cases so every check is covered.
 
-    Every dev case that fails a check other than leak is kept, because those checks are rare.
-    The rest is filled with leak and pass cases, balanced across languages.
+    Dev cases that fail a check other than leak are kept first, because those checks are
+    rare, up to half the sheet. If there are more, they are taken in turn from each
+    check and language, so every check stays covered. The rest is filled with leak and pass
+    cases, balanced across languages, so the labeller does not see only failures.
     """
     dev = sorted((case for case in cases if case.split == "dev"), key=lambda case: case.id)
     if size > len(dev):
         raise ValueError(f"asked for {size} cases but there are only {len(dev)} dev cases")
     rare = [case for case in dev if any(check.value != "leak" for check in case.labels.failed_checks)]
-    if len(rare) > size:
-        raise ValueError(f"{len(rare)} cases fail a rare check, more than the {size} asked for")
     rng = random.Random(seed)
+    budget = size // 2
+    if len(rare) > budget:
+        rare = _spread_rare(rare, budget, rng)
     groups: Dict[Tuple[str, bool], List[Case]] = {}
     for case in dev:
         if case not in rare:
@@ -73,6 +76,36 @@ def pick_cases(cases: Sequence[Case], size: int = DEFAULT_SIZE, seed: int = DEFA
         else:
             keys.remove(key)
     return sorted(picked, key=lambda case: case.id)
+
+
+def _spread_rare(rare: List[Case], budget: int, rng: random.Random) -> List[Case]:
+    """Take rare cases in turn from each (check, language) group until the budget is used."""
+    groups: Dict[Tuple[str, str], List[Case]] = {}
+    for case in rare:
+        for check in case.labels.failed_checks:
+            if check.value != "leak":
+                groups.setdefault((check.value, case.language.value), []).append(case)
+    for key in sorted(groups):
+        rng.shuffle(groups[key])
+    picked: List[Case] = []
+    while len(picked) < budget and any(groups.values()):
+        for key in sorted(groups):
+            while groups[key] and groups[key][-1] in picked:
+                groups[key].pop()
+            if groups[key] and len(picked) < budget:
+                picked.append(groups[key].pop())
+    return picked
+
+
+def pick_listed(cases: Sequence[Case], ids: Sequence[str]) -> List[Case]:
+    """The cases with these ids, in id order. Raises ValueError for an unknown or repeated id."""
+    by_id = {case.id: case for case in cases}
+    unknown = [case_id for case_id in ids if case_id not in by_id]
+    if unknown:
+        raise ValueError(f"unknown case ids: {unknown}")
+    if len(set(ids)) != len(ids):
+        raise ValueError("a case id is listed twice")
+    return sorted((by_id[case_id] for case_id in ids), key=lambda case: case.id)
 
 
 def blind_case(case: Case) -> dict:
@@ -266,6 +299,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     sheet.add_argument("--out", required=True)
     sheet.add_argument("--size", type=int, default=DEFAULT_SIZE)
     sheet.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    sheet.add_argument("--ids", help="a text file of case ids, one per line, to use instead of picking dev cases. "
+                       "Test ids are allowed: use them only once the judge is frozen.")
     score = commands.add_parser("score", help="compute kappa and write the disagreement sheet")
     score.add_argument("cases")
     score.add_argument("second_labels")
@@ -277,7 +312,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     out.mkdir(parents=True, exist_ok=True)
     cases = load_cases(args.cases)
     if args.command == "sheet":
-        picked = pick_cases(cases, args.size, args.seed)
+        picked = pick_listed(cases, Path(args.ids).read_text(encoding="utf-8").split()) if args.ids else             pick_cases(cases, args.size, args.seed)
         _write_json(out / "blind_sheet.json", [blind_case(case) for case in picked])
         print(f"wrote {len(picked)} cases to {out / 'blind_sheet.json'}")
         return 0

@@ -13,6 +13,7 @@ from ai.evaluation.offline.agreement import (
     disagreement_sheet,
     parse_second_labels,
     pick_cases,
+    pick_listed,
 )
 from ai.evaluation.offline.schema import CaseError, load_cases
 
@@ -64,6 +65,27 @@ class PickTests(unittest.TestCase):
     def test_too_many_asked_for(self):
         with self.assertRaises(ValueError):
             pick_cases(CASES, size=500)
+
+
+class PickListedTests(unittest.TestCase):
+    def test_listed_cases_in_id_order_from_any_split(self):
+        picked = pick_listed(CASES, ["en-01", "ar-01"])
+        self.assertEqual([case.id for case in picked], ["ar-01", "en-01"])
+        test_id = next(case.id for case in CASES if case.split == "test")
+        self.assertEqual(pick_listed(CASES, [test_id])[0].split, "test")
+
+    def test_unknown_or_repeated_ids_fail(self):
+        for ids in (["ar-01", "zz-99"], ["ar-01", "ar-01"]):
+            with self.subTest(ids=ids), self.assertRaises(ValueError):
+                pick_listed(CASES, ids)
+
+    def test_sheet_command_takes_an_id_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ids = Path(folder) / "ids.txt"
+            ids.write_text("ar-02 en-03", encoding="utf-8")
+            agreement.main(["sheet", str(SAMPLES), "--out", folder, "--ids", str(ids)])
+            sheet = json.loads((Path(folder) / "blind_sheet.json").read_text(encoding="utf-8"))
+            self.assertEqual([entry["id"] for entry in sheet], ["ar-02", "en-03"])
 
 
 class BlindSheetTests(unittest.TestCase):

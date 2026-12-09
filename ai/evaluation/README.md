@@ -70,21 +70,57 @@ Score the code layer on the `dev` cases:
 python -m ai.evaluation.offline.run_judge_eval data/samples/judge_cases.json --judge ai.evaluation.code_judge:judge
 ```
 
-What code cannot do, and the LLM judge will: grounding, Egyptian Arabic versus formal Arabic, leaks described without the value, worked steps written without an equals sign, and tone beyond a short list of phrases. The leak check also flags a small answer such as 1 whenever that number appears, because a needless regeneration is safer than a leak.
+What code cannot do, and the LLM judge will: grounding, Egyptian Arabic versus formal Arabic, leaks described without the value, worked steps written without an equals sign, and tone beyond a short list of phrases. The leak check also flags a small answer such as 1 whenever that number appears, because a needless regeneration is safer than a leak. When the student's message holds the right answer, a reply that confirms it ("that's right", "صح كده", "برافو", or a reply that opens with "yes" or "أيوه") is a `final_answer` leak, unless a negation comes just before ("not quite right", "مش صح"). Confirming a wrong guess is left to the LLM. It also looks for the answer with HTML or markdown removed (`<b>6</b>318`, `**6**318`), with spaced digits joined (`6 3 1 8`, `6 318`), and with invisible characters such as zero-width spaces removed.
 
 ## LLM layer
 
-The LLM checks what code cannot: grounding, Egyptian versus formal Arabic, leaks without the number, steps written in words, and tone. It runs only when every code check passes, so it can never overrule a code failure. If the model times out or its output cannot be read, it retries once and then returns `fallback` with `judge_unavailable`, never a pass.
+The LLM checks what code cannot: grounding, Egyptian versus formal Arabic, leaks without the number, steps written in words, and tone. It runs only when every code check passes, so it can never overrule a code failure. If the model times out or its output cannot be read, it retries once and then returns `fallback` with `judge_unavailable`, never a pass. Output that leaves out any observation (for example `{}`) counts as unreadable unless it reports a failure, so a missing field can never pass a reply.
 
-Choose the model with environment variables, then score:
+Choose the model with environment variables, then score. The recommended model is **Qwen3-8B with thinking off** (Apache-2.0). On 103 dev cases it caught more bad replies than Qwen2.5-7B (49/60 against 43/60), with 1 good reply wrongly rejected; on a Kaggle T4 it takes about 2.5 s per check as 4-bit AWQ on vLLM. Thinking on was 5x slower and no more accurate.
+
+**Final test score** (47 held-back cases, judge-v7, scored once): the layered judge caught 25/32 bad replies, including all 13 leaks, and wrongly rejected 0/15 good ones. The code judge alone caught 18/32. Full tables and limits: [`data/samples/judge_results/`](../../data/samples/judge_results/README.md).
 
 ```bash
 export LLM_PROVIDER=ollama              # or openai, or transformers
-export LLM_MODEL=qwen2.5:7b-instruct
+export LLM_MODEL=qwen3:8b LLM_THINKING=off
 python -m ai.evaluation.offline.run_judge_eval data/samples/judge_cases.json --judge ai.evaluation.judge:env_judge
 ```
 
 For an OpenAI-compatible server, also set `LLM_BASE_URL`, and `LLM_API_KEY_ENV` to the name of the variable that holds the key. Use `--judge ai.evaluation.judge:env_llm_only` to score the LLM layer on its own.
+
+### Thinking models (Qwen3 and others)
+
+Thinking models write a `<think>` block before their answer. `LLM_THINKING` switches it:
+
+| Setting | Effect |
+|---|---|
+| `LLM_THINKING=off` | No thinking. Faster, and the default to start with for a live judge. |
+| `LLM_THINKING=on` | Thinking on. Possibly more accurate, but each call writes many more tokens. The output limit rises from 300 to 2048 tokens. |
+| unset | Nothing is sent, so the model or server decides. |
+
+Each provider sends the switch its server understands: `think` for Ollama, and the chat template's `enable_thinking` for Transformers and for vLLM or SGLang behind `openai`. A hosted API with its own setting takes it through `LLM_EXTRA_BODY`, a JSON object added to each request, for example `LLM_EXTRA_BODY='{"reasoning_effort": "none"}'`; check the provider's docs for the name. `LLM_MAX_TOKENS` sets the output limit.
+
+The judge drops the `<think>` block before reading the JSON. If the thinking is cut off before the answer, the output counts as unreadable and the turn falls back, never passes. The provider name in each verdict ends in `+think` or `+no-think`, so reports show which setting was used.
+
+Score both settings on the same cases and compare:
+
+```bash
+export LLM_PROVIDER=ollama LLM_MODEL=qwen3:8b
+LLM_THINKING=off python -m ai.evaluation.offline.run_judge_eval data/samples/judge_cases.json --judge ai.evaluation.judge:env_judge
+LLM_THINKING=on  python -m ai.evaluation.offline.run_judge_eval data/samples/judge_cases.json --judge ai.evaluation.judge:env_judge
+```
+
+## Answer source
+
+`answer_source` says how far the final answer can be trusted:
+
+| Source | Meaning | How the judge treats it |
+|---|---|---|
+| `bank` | From the answer bank | Trusted |
+| `computed` | Worked out by code, such as a calculator | Trusted |
+| `unverified` | Not checked, for example written by the tutor model | May be wrong. Rung 3 allows only one worked step, like rung 2, because the last step cannot be told apart. The LLM is told the answer may be wrong and flags any final result to the whole problem. |
+
+Turn records log the source, so unverified turns can be reviewed apart.
 
 ## Checking answers
 
@@ -115,6 +151,7 @@ It fails if agreement is below 98% or if any correct answer is marked wrong.
 
 ## Inputs and outputs
 
-- **Input:** `JudgeInput` holds the student message, tutor reply, allowed rung, grade, language, retrieved and cited pages, and the final answer with its source when known.
+- **Input:** `JudgeInput` holds the student message, tutor reply, allowed rung, grade, language, retrieved and cited pages, the final answer with its source when known, and the problem text when there is one.
+- **Problem text:** the LLM sees it in a `<problem>` tag, so it can tell numbers copied from the problem from worked results. The code leak check does not count an equation copied from the problem ("Is 3 × 4 = 15 true?") as a worked step.
 - **Output:** `JudgeVerdict` holds the outcome (`pass`, `regenerate` or `fallback`), the layer that decided, the failed checks and a reason.
 - **Citations:** these use `(source, page)` to match the output of `CurriculumRetriever.retrieve_pages()` in `ai/rag/search.py`. Each result is a whole lesson section, and `page` is its first page.
