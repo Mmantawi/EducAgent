@@ -69,11 +69,17 @@ def generation_schema(labels: list[str]) -> dict:
             "required": ["questions"], "additionalProperties": False}
 
 
+# The blind solve lists every correct option of a multiple choice question, so a question with
+# two correct options (7 × 4 + 7 × 5 and 7 × 4 + 5 × 7) is caught: v1 asked for one answer and
+# the model picked the same one both times. Versioned apart from generation so re-solving
+# doesn't ask for new questions.
+SOLVE_VERSION = "question-variants-solve-v2"
 SOLVE_SCHEMA = {
     "type": "object",
     "properties": {"answers": {"type": "array", "items": {
-        "type": "object", "properties": {"number": {"type": "integer"}, "answer": {"type": "string"}},
-        "required": ["number", "answer"], "additionalProperties": False}}},
+        "type": "object",
+        "properties": {"number": {"type": "integer"}, "answers": {"type": "array", "items": {"type": "string"}}},
+        "required": ["number", "answers"], "additionalProperties": False}}},
     "required": ["answers"], "additionalProperties": False,
 }
 
@@ -171,11 +177,23 @@ def build_solve_prompt(section: TextbookSection, questions: list[dict]) -> str:
         options = f" Options: {' | '.join(item['choices'])}" if item.get("choices") else ""
         lines.append(f"{number}. {item['question']}{options}")
     return f"""Answer these Grade {section.grade} {section.subject} questions. For each, give only the final
-answer: a number, one of the options exactly as written, or a symbol or a few words.
+answer: a number, or a symbol or a few words. For a question with options, check every option
+and list ALL the options that are correct, exactly as written (usually just one).
 
 {chr(10).join(lines)}
 
-Return only JSON: {{"answers": [{{"number": 1, "answer": "..."}}, ...]}}"""
+Return only JSON: {{"answers": [{{"number": 1, "answers": ["..."]}}, ...]}}"""
+
+
+def solve_agrees(item: dict, answer: str, solved: list[str]) -> str | None:
+    """Why the blind solve rejects the question, or None when it confirms the answer."""
+    solved = [s for s in solved if s.strip()]
+    if item["answer_type"] == AnswerType.MULTIPLE_CHOICE.value:
+        if len(solved) != 1:
+            return "options: not exactly one correct"
+        return None if same_answer(answer, solved[0], True) else "blind solve disagrees"
+    numeric = item["answer_type"] == AnswerType.NUMBER.value
+    return None if solved and same_answer(answer, solved[0], numeric) else "blind solve disagrees"
 
 
 def check_item(item: dict, existing: set[str]) -> tuple[str | None, AnswerCheck, AnswerSource, str, str]:
@@ -220,7 +238,7 @@ class VariantRunner:
         dropped = sum((r.dropped for r in results), Counter())
         report = {
             "generated_at": datetime.now(timezone.utc).isoformat(),
-            "model": self.judge.model_name, "prompt_version": PROMPT_VERSION,
+            "model": self.judge.model_name, "prompt_version": f"{PROMPT_VERSION}+{SOLVE_VERSION}",
             "lessons": len(plans), "lessons_failed": sum(r.error is not None for r in results),
             "skills_asked": sum(len(p.skills) for p in plans),
             "skills_given_questions": len({s.canonical_id for q in questions for s in q.skills}),
@@ -259,17 +277,16 @@ class VariantRunner:
             solved = {}
             if unchecked:
                 prompt = build_solve_prompt(plan.section, [kept[n][0] for n in unchecked])
-                answers = self._ask("solve", plan.section, prompt, SOLVE_SCHEMA, "answers")
-                by_number = {a.get("number"): str(a.get("answer", "")) for a in answers}
-                solved = {n: by_number.get(i, "") for i, n in enumerate(unchecked, start=1)}
+                answers = self._ask("solve", plan.section, prompt, SOLVE_SCHEMA, "answers", SOLVE_VERSION)
+                by_number = {a.get("number"): [str(x) for x in a.get("answers") or []] for a in answers}
+                solved = {n: by_number.get(i, []) for i, n in enumerate(unchecked, start=1)}
             position = 1000
             for n, (item, check, source, answer, expression) in enumerate(kept):
                 warnings = []
                 if check != AnswerCheck.VERIFIED:
-                    second = solved.get(n, "")
-                    numeric = item["answer_type"] in (AnswerType.NUMBER.value, AnswerType.MULTIPLE_CHOICE.value)
-                    if not same_answer(answer, second, numeric):
-                        result.dropped["blind solve disagrees"] += 1
+                    why = solve_agrees(item, answer, solved.get(n, []))
+                    if why:
+                        result.dropped[why] += 1
                         continue
                     warnings.append("Generated: a second, blind solve gave the same answer")
                 else:
@@ -295,11 +312,12 @@ class VariantRunner:
             answer=answer, answer_source=source, answer_check=check, expression=expression,
             kind=QuestionKind.EXERCISE, needs_figure=False, gradable=True, skills=[item["skill"]],
             quote_match=GENERATED, origin=GENERATED, warnings=warnings, model=self.judge.model_name,
-            prompt_version=PROMPT_VERSION,
+            prompt_version=f"{PROMPT_VERSION}+{SOLVE_VERSION}",
         )
 
-    def _ask(self, step: str, section: TextbookSection, prompt: str, schema: dict, key: str) -> list[dict]:
-        cache_key = hashlib.sha256(f"{PROMPT_VERSION}|{self.judge.model_name}|{prompt}".encode()).hexdigest()
+    def _ask(self, step: str, section: TextbookSection, prompt: str, schema: dict, key: str,
+             version: str = PROMPT_VERSION) -> list[dict]:
+        cache_key = hashlib.sha256(f"{version}|{self.judge.model_name}|{prompt}".encode()).hexdigest()
         name = re.sub(r"[^A-Za-z0-9_-]", "_", section.section_id)
         path = self.output / "generated-raw" / f"{name}.{step}.json"
         if path.is_file():

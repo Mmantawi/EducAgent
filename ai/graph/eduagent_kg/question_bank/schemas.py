@@ -21,6 +21,7 @@ class AnswerSource(str, Enum):
     TEXTBOOK = "textbook"  # the answer is printed in the lesson
     MODEL = "model"        # the model worked it out
     COMPUTED = "computed"  # code computed it from the expression
+    REVIEWER = "reviewer"  # a teacher corrected it (question_bank/review.py)
     NONE = "none"
 
 

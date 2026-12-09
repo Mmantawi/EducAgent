@@ -77,6 +77,9 @@ def bundle_question_bank() -> int:
             if bank.is_file():  # for question_variants.ipynb
                 archive.write(bank, f"banks/{name}.jsonl")
                 banks.append(name)
+            # Saved model answers of an earlier variants run: a rerun only asks for what changed.
+            for raw in sorted((REPO_ROOT / output / "generated-raw").glob("*.json")):
+                archive.write(raw, f"generated-raw/{name}/{raw.name}")
     print(f"Wrote {out} ({out.stat().st_size // 1024} KB) with {', '.join(BOOKS)}; "
           f"question banks: {', '.join(banks) or 'none'}")
     return 0

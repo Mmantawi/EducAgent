@@ -6,6 +6,7 @@ from pathlib import Path
 
 from eduagent_kg.question_bank.assemble import auto_gradable, is_kt_ready
 from eduagent_kg.question_bank.checks import same_answer
+from eduagent_kg.question_bank.review import apply_decisions, read_decisions
 from eduagent_kg.question_bank.schemas import AnswerType, Question
 
 from .attempts import Attempt, AttemptLog
@@ -39,13 +40,15 @@ class Course:
 
     @classmethod
     def load(cls, bank_path: Path, graph_path: Path | None = None) -> "Course":
-        """The bank, plus generated-questions.jsonl next to it if there is one (variants.py)."""
+        """The bank, plus generated-questions.jsonl next to it if there is one (variants.py), with
+        teachers' decisions applied: rejected questions left out, fixed ones corrected (review.py)."""
         bank_path = Path(bank_path)
         questions = []
         for path in (bank_path, bank_path.parent / GENERATED_FILE):
             if path.is_file():
                 questions += [Question.model_validate(json.loads(line))
                               for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        questions = apply_decisions(questions, read_decisions(bank_path.parent))
         return cls(questions, load_prerequisites(graph_path) if graph_path else None)
 
 

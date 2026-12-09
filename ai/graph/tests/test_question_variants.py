@@ -46,7 +46,8 @@ class FakeJudge:
     def complete(self, prompt: str, schema: dict) -> str:
         self.prompts.append(prompt)
         if "answers" in schema["properties"]:
-            return json.dumps({"answers": [{"number": n, "answer": a} for n, a in self.solved.items()]})
+            return json.dumps({"answers": [{"number": n, "answers": a if isinstance(a, list) else [a]}
+                                           for n, a in self.solved.items()]})
         return json.dumps({"questions": self.generated})
 
 
@@ -99,8 +100,11 @@ class RunnerTests(unittest.TestCase):
                  choices=["6,000", "7,000"]),                                           # solve agrees
             item("Round 7,578 to the nearest thousand.", "8,000"),                      # repeat
             item("Name it.", "addend", "short_text", skill="S2"),                       # solve agrees
+            item("Which equals 7(4 + 5)?", "7 × 4 + 7 × 5", "multiple_choice",
+                 choices=["7 × 4 + 5", "7 × 4 + 7 × 5", "7 × 4 + 5 × 7"], skill="S2"),  # two correct options
         ]
-        judge = FakeJudge(generated, {1: "6400", 2: "3,000", 3: "6,000", 4: "Addend."})
+        judge = FakeJudge(generated, {1: "6400", 2: "3,000", 3: "6,000", 4: "Addend.",
+                                      5: ["7 × 4 + 7 × 5", "7 × 4 + 5 × 7"]})
         plans = plan_lessons([SECTION], BANK, {"sec:round": [ROUND, WORD]})
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
@@ -115,7 +119,8 @@ class RunnerTests(unittest.TestCase):
             self.assertTrue(all(q.origin == "generated" and q.review_status == "unreviewed" for q in kept))
             self.assertEqual(kept[1].answer_check, AnswerCheck.VERIFIED)
             self.assertEqual(report["dropped"], {"answer does not match its expression": 1,
-                                                 "repeats a question in the bank": 1, "blind solve disagrees": 1})
+                                                 "repeats a question in the bank": 1, "blind solve disagrees": 1,
+                                                 "options: not exactly one correct": 1})
             self.assertTrue((out / "generated-review.csv").is_file())
 
             # A second run reads the saved answers: no new model calls.

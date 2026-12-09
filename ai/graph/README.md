@@ -48,6 +48,12 @@ tutoring, and evaluator agents.
   repeats are dropped. Output: `generated-questions.jsonl` (marked `origin: generated`),
   `generated-report.json` and `generated-review.csv` next to the bank; the tracer loads them
   with the bank. On Kaggle: `kaggle/question_variants.ipynb`.
+- Teachers review questions in `review.csv` / `generated-review.csv`: `review_status` is
+  `approve`, `fix` (correct the question, answer or choices cells in place) or `reject`.
+  `python -m eduagent_kg.question_bank.review import <sheet.csv> --reviewer <name>` records the
+  decisions in `review-decisions.jsonl` next to the bank, apart from it, so rebuilding the bank
+  keeps them (`decide` records them by question id, `status` counts them). The tracer leaves
+  rejected questions out and uses the corrected wording.
 - `eduagent_kg/tracing` tracks each student's mastery of each skill with Bayesian Knowledge
   Tracing. It uses the bank's auto-gradable questions and the graph's prerequisites (links found
   inside a lesson, plus book-wide proposed links of strength 8+, reviewed or not; never rejected
