@@ -86,16 +86,27 @@ class CourseTests(unittest.TestCase):
         self.assertTrue(grade(course.questions["c1"], "<"))
         self.assertTrue(grade(course.questions["m1"], "10"))
 
-    def test_prerequisites_from_accepted_edges_only(self):
-        graph = {"relationships": [
-            {"relationship_type": "PREREQUISITE_FOR", "source_canonical_id": "a", "target_canonical_id": "b"},
-            {"relationship_type": "USES", "source_canonical_id": "c", "target_canonical_id": "b"}],
+    def test_prerequisites_lesson_links_and_strong_book_links(self):
+        def link(source, target, kind="PREREQUISITE_FOR", **fields):
+            return {"relationship_type": kind, "source_canonical_id": source, "target_canonical_id": target, **fields}
+        graph = {
+            "relationships": [
+                link("a", "b", review_status="unreviewed"),
+                link("c", "b", kind="USES"),
+                link("x", "b", review_status="rejected"),
+            ],
             "candidate_relationships": [
-            {"relationship_type": "PREREQUISITE_FOR", "source_canonical_id": "d", "target_canonical_id": "b"}]}
+                link("d", "b", review_status="candidate", strength=9),
+                link("e", "b", review_status="candidate", strength=7),
+                link("f", "b", review_status="approved", strength=6),
+                link("g", "b", review_status="rejected", strength=10),
+            ],
+        }
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "graph.json"
             path.write_text(json.dumps(graph), encoding="utf-8")
-            self.assertEqual(load_prerequisites(path), {"b": {"a"}})
+            self.assertEqual(load_prerequisites(path), {"b": {"a", "d", "f"}})
+            self.assertEqual(load_prerequisites(path, min_strength=11), {"b": {"a", "f"}})
 
 
 class TracerTests(unittest.TestCase):

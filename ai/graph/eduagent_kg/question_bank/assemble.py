@@ -13,6 +13,7 @@ from .prompt import PROMPT_VERSION, skill_label
 from .schemas import AnswerCheck, AnswerSource, AnswerType, Question, QuestionDraft, QuestionKind, SkillRef
 
 LEARNING_TYPES = {"Concept", "Skill"}
+MAX_SHORT_ANSWER_WORDS = 3  # longer short_text answers are phrased too freely to mark by code
 
 
 def load_lesson_skills(graph_path: Path) -> tuple[dict[str, list[SkillRef]], dict[str, str]]:
@@ -134,3 +135,10 @@ def is_kt_ready(question: Question) -> bool:
     """Usable for knowledge tracing as it stands: answerable alone, gradable, tagged, no figure."""
     return (question.kind == QuestionKind.EXERCISE and question.gradable and bool(question.skills)
             and not question.needs_figure)
+
+
+def auto_gradable(question: Question) -> bool:
+    """Code can mark a student's typed answer: a number, an option, or a short answer."""
+    if question.answer_type == AnswerType.SHORT_TEXT:
+        return len(question.answer.split()) <= MAX_SHORT_ANSWER_WORDS
+    return question.answer_type in (AnswerType.NUMBER, AnswerType.MULTIPLE_CHOICE)

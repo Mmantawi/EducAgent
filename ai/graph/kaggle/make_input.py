@@ -69,10 +69,16 @@ def bundle_question_bank() -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
         _write_code(archive)
-        for name, (sections, graph, _) in BOOKS.items():
+        banks = []
+        for name, (sections, graph, output) in BOOKS.items():
             archive.write(REPO_ROOT / sections, f"sections/{name}.jsonl")
             archive.write(REPO_ROOT / graph, f"graphs/{name}.json")
-    print(f"Wrote {out} ({out.stat().st_size // 1024} KB) with {', '.join(BOOKS)}")
+            bank = REPO_ROOT / output / "question-bank.jsonl"
+            if bank.is_file():  # for question_variants.ipynb
+                archive.write(bank, f"banks/{name}.jsonl")
+                banks.append(name)
+    print(f"Wrote {out} ({out.stat().st_size // 1024} KB) with {', '.join(BOOKS)}; "
+          f"question banks: {', '.join(banks) or 'none'}")
     return 0
 
 

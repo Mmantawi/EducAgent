@@ -1,7 +1,6 @@
 """The prompt that turns one lesson into a list of questions."""
 
-import re
-
+from eduagent_kg.parsing.text_cleanup import shorten_repeated_characters
 from eduagent_kg.schemas.documents import TextbookSection
 
 from .schemas import SkillRef
@@ -10,15 +9,10 @@ PROMPT_VERSION = "question-bank-v3"
 MAX_QUESTIONS = 60  # per lesson, enforced by the response schema; the longest lessons have ~40
 SHORTER_LIMIT = 25  # when the first answer was cut off
 
-# OCR sometimes leaves hundreds of one character in a row (752 x "兩" in Grade 5
-# Lesson 10). Shown to the model, a run like that makes it repeat itself until the
-# answer is cut off, on every retry.
-REPEATED_CHARACTER_RE = re.compile(r"(\S)\1{19,}")
-
 
 def clean_lesson_text(text: str) -> str:
-    """Shorten runs of 20 or more of the same character to three."""
-    return REPEATED_CHARACTER_RE.sub(lambda m: m.group(1) * 3, text)
+    """Sections parsed before the parser shortened OCR noise still carry it."""
+    return shorten_repeated_characters(text)
 
 
 SHORTER_PROMPT = (

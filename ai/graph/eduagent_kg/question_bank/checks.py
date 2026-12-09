@@ -141,3 +141,20 @@ def answers_match(answer: Fraction, computed: Fraction) -> tuple[bool, bool]:
     scale = 10 ** places
     rounded = Fraction(round(computed * scale), scale)
     return (rounded == answer and computed.denominator != 1), True
+
+
+def same_answer(expected: str, given: str, numeric: bool) -> bool:
+    """Do two answers say the same? Numbers compare by value ("8,000" = "8000"), text after
+    normalizing case, spacing and a final full stop."""
+    expected, given = expected.strip(), given.strip()
+    if not expected or not given:
+        return False
+    if numeric:
+        want, got = parse_number(expected), parse_number(given)
+        if want is not None and got is not None:
+            return want == got
+    return _plain(expected) == _plain(given)
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"[.\s]+$", "", normalize_text(text))

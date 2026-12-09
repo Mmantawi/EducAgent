@@ -42,10 +42,17 @@ tutoring, and evaluator agents.
   last step. Each book gets `question_bank/question-bank.jsonl`, a `report.json` (including
   the skills that have no usable question yet) and a `review.csv` for teachers. Every question
   starts `unreviewed`.
+- `eduagent_kg/question_bank/variants.py` writes more practice questions for skills with fewer
+  than 4 gradable ones, lesson by lesson, in the lesson's style. Code keeps only checked ones:
+  arithmetic answers are recomputed, every other answer must match a second, blind solve, and
+  repeats are dropped. Output: `generated-questions.jsonl` (marked `origin: generated`),
+  `generated-report.json` and `generated-review.csv` next to the bank; the tracer loads them
+  with the bank. On Kaggle: `kaggle/question_variants.ipynb`.
 - `eduagent_kg/tracing` tracks each student's mastery of each skill with Bayesian Knowledge
-  Tracing. It uses the bank's auto-gradable questions and the graph's accepted prerequisites,
-  and needs no training data: guess depends on the answer type, the other settings are standard
-  defaults, and a weak prerequisite lowers a new skill's starting estimate. Every answer is
+  Tracing. It uses the bank's auto-gradable questions and the graph's prerequisites (links found
+  inside a lesson, plus book-wide proposed links of strength 8+, reviewed or not; never rejected
+  ones), and needs no training data: guess depends on the answer type and the other settings
+  are standard defaults. Every answer is
   appended to `data/<book>/attempts.jsonl`, the log needed to fit the settings later. Try it with
   `python -m eduagent_kg.tracing.cli --book g4t1 --student s1` from the repo root (`--report`
   prints mastery only). With a prerequisite graph, one answer also moves the estimates of linked

@@ -79,6 +79,7 @@ class Question(CurriculumMetadata):
     skills: list[SkillRef] = Field(default_factory=list)
     quote_match: str = Field(description="exact or approximate")
     review_status: str = "unreviewed"
+    origin: str = Field(default="textbook", description="textbook, or generated (question_bank/variants.py)")
     warnings: list[str] = Field(default_factory=list)
     model: str
     prompt_version: str

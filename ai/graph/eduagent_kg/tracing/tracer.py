@@ -1,13 +1,11 @@
 """Mastery per student and skill, from the question bank and the graph's prerequisites."""
 
 import json
-import re
 from collections import defaultdict
-from fractions import Fraction
 from pathlib import Path
 
-from eduagent_kg.question_bank.assemble import is_kt_ready
-from eduagent_kg.question_bank.checks import normalize_text, parse_number
+from eduagent_kg.question_bank.assemble import auto_gradable, is_kt_ready
+from eduagent_kg.question_bank.checks import same_answer
 from eduagent_kg.question_bank.schemas import AnswerType, Question
 
 from .attempts import Attempt, AttemptLog
@@ -17,8 +15,9 @@ from .state import PrerequisiteGraph, StudentState
 GUESS_TYPED_NUMBER = 0.05  # guessing "234,000" outright is unlikely
 GUESS_SHORT_TEXT = 0.10
 COMPARISON_SIGNS = {"<", ">", "="}
-MAX_SHORT_ANSWER_WORDS = 3  # longer short_text answers are phrased too freely to mark by code
 WEAK_PREREQUISITE = 0.5
+GENERATED_FILE = "generated-questions.jsonl"
+MIN_CANDIDATE_STRENGTH = 8  # the book-level prerequisite pass keeps 8+ (most 7s were topic overlap)
 
 
 class Course:
@@ -35,29 +34,42 @@ class Course:
         # Teaching order: the bank lists lessons and questions in book order.
         self.skill_order = list(self.by_skill)
         self.prerequisites = {skill: set(before) & set(self.by_skill)
-                              for skill, before in (prerequisites or {}).items()}
+                              for skill, before in (prerequisites or {}).items()
+                              if skill in self.by_skill and set(before) & set(self.by_skill)}
 
     @classmethod
     def load(cls, bank_path: Path, graph_path: Path | None = None) -> "Course":
-        questions = [Question.model_validate(json.loads(line))
-                     for line in Path(bank_path).read_text(encoding="utf-8").splitlines() if line.strip()]
+        """The bank, plus generated-questions.jsonl next to it if there is one (variants.py)."""
+        bank_path = Path(bank_path)
+        questions = []
+        for path in (bank_path, bank_path.parent / GENERATED_FILE):
+            if path.is_file():
+                questions += [Question.model_validate(json.loads(line))
+                              for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
         return cls(questions, load_prerequisites(graph_path) if graph_path else None)
 
 
-def load_prerequisites(graph_path: Path) -> dict[str, set[str]]:
-    """skill -> skills that come before it. Only accepted edges, not the review candidates."""
+def load_prerequisites(graph_path: Path, min_strength: int = MIN_CANDIDATE_STRENGTH) -> dict[str, set[str]]:
+    """skill -> skills that come before it.
+
+    Uses the links the model found inside a lesson, and the book-wide links it proposed across
+    lessons (``candidate_relationships``) with strength ``min_strength`` or more, whether or not
+    a person has reviewed them yet: on Junyi Academy such unreviewed model links got most of an
+    expert map's gain (docs/research/knowledge-tracing-junyi.md). Rejected links are never used;
+    approved ones always are.
+    """
     graph = json.loads(Path(graph_path).read_text(encoding="utf-8"))
     before: dict[str, set[str]] = defaultdict(set)
-    for edge in graph.get("relationships", []):
-        if edge.get("relationship_type") == "PREREQUISITE_FOR":
-            before[edge["target_canonical_id"]].add(edge["source_canonical_id"])
+    edges = [(edge, False) for edge in graph.get("relationships", [])]
+    edges += [(edge, True) for edge in graph.get("candidate_relationships", [])]
+    for edge, proposed in edges:
+        status = edge.get("review_status")
+        if edge.get("relationship_type") != "PREREQUISITE_FOR" or status == "rejected":
+            continue
+        if proposed and status != "approved" and (edge.get("strength") or 0) < min_strength:
+            continue
+        before[edge["target_canonical_id"]].add(edge["source_canonical_id"])
     return dict(before)
-
-
-def auto_gradable(question: Question) -> bool:
-    if question.answer_type == AnswerType.SHORT_TEXT:
-        return len(question.answer.split()) <= MAX_SHORT_ANSWER_WORDS
-    return question.answer_type in (AnswerType.NUMBER, AnswerType.MULTIPLE_CHOICE)
 
 
 def params_for(question: Question, prior: float = DEFAULT_PRIOR) -> BKTParams:
@@ -75,18 +87,8 @@ def params_for(question: Question, prior: float = DEFAULT_PRIOR) -> BKTParams:
 
 def grade(question: Question, given: str) -> bool:
     """Is the student's answer the bank's answer? Numbers compare by value, text after normalizing."""
-    expected, given = question.answer.strip(), given.strip()
-    if not given:
-        return False
-    if question.answer_type in (AnswerType.NUMBER, AnswerType.MULTIPLE_CHOICE):
-        want, got = parse_number(expected), parse_number(given)
-        if want is not None and got is not None:
-            return Fraction(want) == Fraction(got)
-    return _plain(expected) == _plain(given)
-
-
-def _plain(text: str) -> str:
-    return re.sub(r"[.\s]+$", "", normalize_text(text))
+    numeric = question.answer_type in (AnswerType.NUMBER, AnswerType.MULTIPLE_CHOICE)
+    return same_answer(question.answer, given, numeric)
 
 
 class KnowledgeTracer:
