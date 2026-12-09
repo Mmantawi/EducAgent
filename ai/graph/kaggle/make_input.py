@@ -10,8 +10,15 @@ For question_bank.ipynb, bundle the books' existing graphs too (the preset books
 eduagent_kg/question_bank/cli.py), into data/kaggle/eduagent-qb-input.zip:
 
     python ai/graph/kaggle/make_input.py --question-bank
+
+For junyi_prerequisites.ipynb, bundle the code and Junyi's exercise names, topics and areas
+(never its own prerequisite map) into data/kaggle/eduagent-junyi-input.zip:
+
+    python ai/graph/kaggle/make_input.py --junyi
 """
 
+import csv
+import io
 import re
 import sys
 import zipfile
@@ -24,6 +31,8 @@ REPO_ROOT = GRAPH_ROOT.parents[1]
 def main() -> int:
     if sys.argv[1:] == ["--question-bank"]:
         return bundle_question_bank()
+    if sys.argv[1:] == ["--junyi"]:
+        return bundle_junyi()
     books: dict[str, Path] = {}
     for argument in sys.argv[1:]:
         name, separator, path = argument.partition("=")
@@ -64,6 +73,26 @@ def bundle_question_bank() -> int:
             archive.write(REPO_ROOT / sections, f"sections/{name}.jsonl")
             archive.write(REPO_ROOT / graph, f"graphs/{name}.json")
     print(f"Wrote {out} ({out.stat().st_size // 1024} KB) with {', '.join(BOOKS)}")
+    return 0
+
+
+def bundle_junyi() -> int:
+    table = REPO_ROOT / "data" / "external" / "junyi2015" / "junyi_Exercise_table.csv"
+    if not table.is_file():
+        print(f"Not found: {table}")
+        return 2
+    with table.open(encoding="utf-8-sig", newline="") as handle:
+        rows = [{key: row[key] for key in ("name", "topic", "area")} for row in csv.DictReader(handle)]
+    text = io.StringIO()
+    writer = csv.DictWriter(text, fieldnames=["name", "topic", "area"], lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
+    out = REPO_ROOT / "data" / "kaggle" / "eduagent-junyi-input.zip"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+        _write_code(archive)
+        archive.writestr("junyi/exercises.csv", text.getvalue())
+    print(f"Wrote {out} ({out.stat().st_size // 1024} KB) with {len(rows)} exercises")
     return 0
 
 

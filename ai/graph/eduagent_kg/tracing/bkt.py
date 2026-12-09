@@ -28,12 +28,17 @@ class BKTParams:
             raise ValueError(f"guess must be <= {MAX_GUESS} and slip <= {MAX_SLIP}")
 
 
-def update(mastery: float, correct: bool, params: BKTParams) -> float:
-    """Mastery after one answer: Bayes' rule on the answer, then the chance of learning from it."""
+def posterior(mastery: float, correct: bool, params: BKTParams) -> float:
+    """Bayes' rule on one answer: the chance the skill was known, given the answer."""
     known = mastery * ((1 - params.slip) if correct else params.slip)
     unknown = (1 - mastery) * (params.guess if correct else (1 - params.guess))
-    posterior = known / (known + unknown) if known + unknown else mastery
-    return posterior + (1 - posterior) * params.learn
+    return known / (known + unknown) if known + unknown else mastery
+
+
+def update(mastery: float, correct: bool, params: BKTParams) -> float:
+    """Mastery after one answer: Bayes' rule on the answer, then the chance of learning from it."""
+    after = posterior(mastery, correct, params)
+    return after + (1 - after) * params.learn
 
 
 def predict_correct(mastery: float, params: BKTParams) -> float:

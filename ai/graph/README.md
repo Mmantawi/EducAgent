@@ -48,7 +48,16 @@ tutoring, and evaluator agents.
   defaults, and a weak prerequisite lowers a new skill's starting estimate. Every answer is
   appended to `data/<book>/attempts.jsonl`, the log needed to fit the settings later. Try it with
   `python -m eduagent_kg.tracing.cli --book g4t1 --student s1` from the repo root (`--report`
-  prints mastery only).
+  prints mastery only). With a prerequisite graph, one answer also moves the estimates of linked
+  skills (`tracing/state.py`): a right answer raises its prerequisites, a wrong one lowers the
+  skills built on it, so a new student needs fewer questions.
+- `eduagent_kg/tracing/evaluate.py` and `junyi.py` check that on real students: every student of
+  the Junyi Academy 2015 dataset (DataShop 1198, non-commercial use) starts from nothing, and the
+  tracer predicts their answers with Junyi's expert prerequisite map, a shuffled map, no map, and
+  a map a model guessed from exercise names alone (`tracing/junyi_extract.py`, run on Kaggle with
+  `kaggle/junyi_prerequisites.ipynb`). Download the exercise table and the original problem log
+  into `data/external/junyi2015/`, then run
+  `python -m eduagent_kg.tracing.junyi --graph extracted=<junyi-extracted.json>`.
 - `eduagent_kg/pipeline` orchestrates the full multi-stage workflow.
 - `eduagent_kg/schemas` defines the contracts shared between stages and agents.
 

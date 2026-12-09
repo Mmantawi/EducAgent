@@ -7,6 +7,10 @@ This folder holds the team's research synthesis, evidence map, evaluation planni
 - [`educagent-six-paper-research-synthesis.docx`](educagent-six-paper-research-synthesis.docx) — the latest recovered six-paper synthesis report.
 - `papers/` — five source PDFs recovered for internal academic use in this private repository.
 
+## Evaluations
+
+- [`knowledge-tracing-junyi.md`](knowledge-tracing-junyi.md) — does a model-made prerequisite map help knowledge tracing for new students? Checked on Junyi Academy 2015 (non-commercial dataset) against the experts' map.
+
 ## Six-paper source index
 
 | # | Paper | Main use in EducAgent | Local source status |

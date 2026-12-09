@@ -116,10 +116,19 @@ class TracerTests(unittest.TestCase):
         self.assertTrue(self.tracer.mastered("s1", "skill:place"))
         self.assertEqual(self.tracer.next_skill("s1"), "skill:round")
 
-    def test_weak_prerequisite_lowers_prior_and_comes_first(self):
+    def test_wrong_prerequisite_lowers_dependent_and_comes_first(self):
         self.tracer.answer("s1", "p1", "9")
-        self.assertAlmostEqual(self.tracer.prior("s1", "skill:round"), 0.10)
+        self.assertLess(self.tracer.get("s1", "skill:round"), 0.25)
         self.assertEqual(self.tracer.next_skill("s1"), "skill:place")
+
+    def test_right_answer_raises_prerequisite(self):
+        self.tracer.answer("s1", "r1", "8000")
+        self.assertGreater(self.tracer.get("s1", "skill:place"), 0.25)
+
+    def test_without_prerequisites_other_skills_stay_at_prior(self):
+        tracer = KnowledgeTracer(Course(QUESTIONS, PREREQS), use_prerequisites=False)
+        tracer.answer("s1", "r1", "8000")
+        self.assertAlmostEqual(tracer.get("s1", "skill:place"), 0.25)
 
     def test_log_replays_to_same_state(self):
         self.tracer.answer("s1", "p1", "4")

@@ -11,14 +11,14 @@ from eduagent_kg.question_bank.checks import normalize_text, parse_number
 from eduagent_kg.question_bank.schemas import AnswerType, Question
 
 from .attempts import Attempt, AttemptLog
-from .bkt import DEFAULT_LEARN, DEFAULT_PRIOR, DEFAULT_SLIP, MASTERED, MAX_GUESS, BKTParams, update
+from .bkt import DEFAULT_LEARN, DEFAULT_PRIOR, DEFAULT_SLIP, MASTERED, MAX_GUESS, BKTParams
+from .state import PrerequisiteGraph, StudentState
 
 GUESS_TYPED_NUMBER = 0.05  # guessing "234,000" outright is unlikely
 GUESS_SHORT_TEXT = 0.10
 COMPARISON_SIGNS = {"<", ">", "="}
 MAX_SHORT_ANSWER_WORDS = 3  # longer short_text answers are phrased too freely to mark by code
 WEAK_PREREQUISITE = 0.5
-PREREQUISITE_PRIOR_FLOOR = 0.10  # prior when a prerequisite is known to be unmastered
 
 
 class Course:
@@ -90,27 +90,32 @@ def _plain(text: str) -> str:
 
 
 class KnowledgeTracer:
-    """Mastery of every skill for every student. Replay the attempt log to rebuild it."""
+    """Mastery of every skill for every student. Replay the attempt log to rebuild it.
 
-    def __init__(self, course: Course, log: AttemptLog | None = None) -> None:
+    With ``use_prerequisites`` an answer also moves the estimates of linked skills (see state.py).
+    """
+
+    def __init__(self, course: Course, log: AttemptLog | None = None, *, use_prerequisites: bool = True) -> None:
         self.course = course
         self.log = log
-        self.mastery: dict[str, dict[str, float]] = defaultdict(dict)
+        self.graph = PrerequisiteGraph(course.prerequisites) if use_prerequisites else None
+        self.students: dict[str, StudentState] = {}
         self.answered: dict[str, set[str]] = defaultdict(set)
         if log:
             for attempt in log.read():
                 self._apply(attempt)
 
-    def prior(self, student_id: str, skill_id: str) -> float:
-        """Default prior, lowered when the student is weak on a prerequisite already traced."""
-        known = [self.mastery[student_id][p] for p in self.course.prerequisites.get(skill_id, ())
-                 if p in self.mastery[student_id]]
-        if known and min(known) < WEAK_PREREQUISITE:
-            return PREREQUISITE_PRIOR_FLOOR
-        return DEFAULT_PRIOR
+    def state(self, student_id: str) -> StudentState:
+        if student_id not in self.students:
+            self.students[student_id] = StudentState(self.graph)
+        return self.students[student_id]
+
+    @property
+    def mastery(self) -> dict[str, dict[str, float]]:
+        return {student: state.mastery for student, state in self.students.items()}
 
     def get(self, student_id: str, skill_id: str) -> float:
-        return self.mastery[student_id].get(skill_id, self.prior(student_id, skill_id))
+        return self.state(student_id).get(skill_id)
 
     def answer(self, student_id: str, question_id: str, given: str) -> Attempt:
         """Grade an answer, update every skill the question is tagged with, and log it."""
@@ -126,9 +131,7 @@ class KnowledgeTracer:
         question = self.course.questions.get(attempt.question_id)
         if question is None:  # removed from the bank since: keep the log line, skip it here
             return
-        for skill_id in attempt.skill_ids:
-            current = self.get(attempt.student_id, skill_id)
-            self.mastery[attempt.student_id][skill_id] = update(current, attempt.correct, params_for(question))
+        self.state(attempt.student_id).observe(attempt.skill_ids, attempt.correct, params_for(question))
         self.answered[attempt.student_id].add(attempt.question_id)
 
     def mastered(self, student_id: str, skill_id: str) -> bool:
@@ -140,7 +143,7 @@ class KnowledgeTracer:
             if self.mastered(student_id, skill_id) or not self._unanswered(student_id, skill_id):
                 continue
             for before in self.course.prerequisites.get(skill_id, ()):
-                if (before in self.mastery[student_id] and self.get(student_id, before) < WEAK_PREREQUISITE
+                if (before in self.state(student_id).mastery and self.get(student_id, before) < WEAK_PREREQUISITE
                         and self._unanswered(student_id, before)):
                     return before
             return skill_id
@@ -161,4 +164,4 @@ class KnowledgeTracer:
         """Every traced skill in teaching order, with its mastery."""
         return [{"skill_id": s, "skill": self.course.skill_names[s], "mastery": round(self.get(student_id, s), 3),
                  "mastered": self.mastered(student_id, s)}
-                for s in self.course.skill_order if s in self.mastery[student_id]]
+                for s in self.course.skill_order if s in self.state(student_id).mastery]
