@@ -7,6 +7,7 @@ from eduagent_kg.schemas.documents import ParsedBlock, ParsedDocument
 from eduagent_kg.schemas.enums import BlockType
 
 from .base import DocumentParser, ParserError, ParserUnavailableError
+from .text_cleanup import shorten_repeated_characters
 
 
 TYPE_MAP = {
@@ -121,7 +122,7 @@ class MinerUParser(DocumentParser):
             for raw in page.get("para_blocks", []):
                 raw_type = str(raw.get("type", "text")).lower()
                 block_type = TYPE_MAP.get(raw_type, BlockType.PARAGRAPH)
-                text = _collect_text(raw)
+                text = shorten_repeated_characters(_collect_text(raw))
                 blocks.append(ParsedBlock(
                     block_id=f"block:p{page_no}:{order}",
                     block_type=block_type,
@@ -177,7 +178,7 @@ class MinerUParser(DocumentParser):
                 if block_id in used_ids:
                     block_id = f"{block_id}:{raw_position}"
                 used_ids.add(block_id)
-                text = _collect_text(raw.get("content", ""))
+                text = shorten_repeated_characters(_collect_text(raw.get("content", "")))
                 structured_content = None
                 if block_type in {BlockType.TABLE, BlockType.EQUATION}:
                     structured_content = text or None

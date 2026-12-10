@@ -33,6 +33,44 @@ tutoring, and evaluator agents.
   the RAG index and the graph from the same `textbook.json`, or the IDs may not match.
 - `eduagent_kg/evaluation` measures graph quality. For graph-only retrieval accuracy, without
   RAG: `python -m eduagent_kg.evaluation.retrieval --graph <graph.json>`.
+- `eduagent_kg/question_bank` builds the question bank for knowledge tracing. A model lists
+  every question in each lesson and tags it with that lesson's concepts and skills from the
+  graph. Code then drops questions whose quote isn't in the lesson, keeps only the lesson's
+  skills, and recomputes arithmetic answers (`mismatch` answers aren't gradable). Run it with
+  `python -m eduagent_kg.question_bank.cli --all --base-url <endpoint> --model <name>` from the
+  repo root (or `--sections/--graph/--output` for one book); the Kaggle notebook runs it as its
+  last step. Each book gets `question_bank/question-bank.jsonl`, a `report.json` (including
+  the skills that have no usable question yet) and a `review.csv` for teachers. Every question
+  starts `unreviewed`.
+- `eduagent_kg/question_bank/variants.py` writes more practice questions for skills with fewer
+  than 4 gradable ones, lesson by lesson, in the lesson's style. Code keeps only checked ones:
+  arithmetic answers are recomputed, every other answer must match a second, blind solve, and
+  repeats are dropped. Output: `generated-questions.jsonl` (marked `origin: generated`),
+  `generated-report.json` and `generated-review.csv` next to the bank; the tracer loads them
+  with the bank. On Kaggle: `kaggle/question_variants.ipynb`.
+- Teachers review questions in `review.csv` / `generated-review.csv`: `review_status` is
+  `approve`, `fix` (correct the question, answer or choices cells in place) or `reject`.
+  `python -m eduagent_kg.question_bank.review import <sheet.csv> --reviewer <name>` records the
+  decisions in `review-decisions.jsonl` next to the bank, apart from it, so rebuilding the bank
+  keeps them (`decide` records them by question id, `status` counts them). The tracer leaves
+  rejected questions out and uses the corrected wording.
+- `eduagent_kg/tracing` tracks each student's mastery of each skill with Bayesian Knowledge
+  Tracing. It uses the bank's auto-gradable questions and the graph's prerequisites (links found
+  inside a lesson, plus book-wide proposed links of strength 8+, reviewed or not; never rejected
+  ones), and needs no training data: guess depends on the answer type and the other settings
+  are standard defaults. Every answer is
+  appended to `data/<book>/attempts.jsonl`, the log needed to fit the settings later. Try it with
+  `python -m eduagent_kg.tracing.cli --book g4t1 --student s1` from the repo root (`--report`
+  prints mastery only). With a prerequisite graph, one answer also moves the estimates of linked
+  skills (`tracing/state.py`): a right answer raises its prerequisites, a wrong one lowers the
+  skills built on it, so a new student needs fewer questions.
+- `eduagent_kg/tracing/evaluate.py` and `junyi.py` check that on real students: every student of
+  the Junyi Academy 2015 dataset (DataShop 1198, non-commercial use) starts from nothing, and the
+  tracer predicts their answers with Junyi's expert prerequisite map, a shuffled map, no map, and
+  a map a model guessed from exercise names alone (`tracing/junyi_extract.py`, run on Kaggle with
+  `kaggle/junyi_prerequisites.ipynb`). Download the exercise table and the original problem log
+  into `data/external/junyi2015/`, then run
+  `python -m eduagent_kg.tracing.junyi --graph extracted=<junyi-extracted.json>`.
 - `eduagent_kg/pipeline` orchestrates the full multi-stage workflow.
 - `eduagent_kg/schemas` defines the contracts shared between stages and agents.
 
