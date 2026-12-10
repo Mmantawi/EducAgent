@@ -5,11 +5,15 @@
 # 
 # Arabic version of `CurriculumRAG.ipynb`: same pipeline, same chunking, BM25, hybrid search, chunk size sweep and LLM step.
 # The only differences are the ones Arabic needs:
-# * the books are OCR'd with **AIN** (`MBZUAI/AIN`) on Kaggle instead of EasyOCR (see the OCR section),
+# * the books are OCR'd with **AIN** (`MBZUAI/AIN`) on Kaggle, and every number is then taken from EasyOCR's English model ("AIN + digits", see the OCR section),
 # * an Arabic tokenizer for BM25 (normalisation, stop words, light prefix/suffix stripping),
 # * a multilingual embedding model (`BAAI/bge-m3`) instead of the English-only `all-MiniLM-L6-v2`,
 # * the 29 test questions are the English ones translated to Arabic (Egyptian dialect, the way students ask), with the page numbers of the Arabic books,
 # * the vector store goes to `chroma_db_ar/` (ignored by git) so the English `chroma_db/` is not touched.
+#
+# One addition the English notebook does not have: a **reranker** (`BAAI/bge-reranker-v2-m3`) that reorders hybrid search's top 10 chunks
+# (`method="rerank"`). It is the setup the tutor uses: on the 29 questions it lifted the first-place hits clearly over hybrid search alone,
+# and reordering the top 10 scored the same as the top 30 in about a third of the time.
 
 
 import json
@@ -19,11 +23,15 @@ import unicodedata
 from pathlib import Path
 import numpy as np
 import pypdfium2 as pdfium
+import torch
 import chromadb
 from chromadb.utils import embedding_functions
 
 PDF_DIR = Path(__file__).resolve().parents[1] / "Math Curriculum"
-CACHE_DIR = PDF_DIR.parent / "ocr_cache_ar" / "ain"
+OCR_CACHE = PDF_DIR.parent / "ocr_cache_ar"
+AIN_DIR = OCR_CACHE / "ain"                     # AIN output from Kaggle
+EASY_DIR = OCR_CACHE / "easyocr_stock_digits"   # EasyOCR (Arabic words, English-model digits)
+CACHE_DIR = OCR_CACHE / "ain_digits"            # what this notebook reads: AIN's words + EasyOCR's numbers
 DB_PATH = str(PDF_DIR.parent / "chroma_db_ar")
 
 PDF_PATHS = sorted(PDF_DIR.glob("Math_Ar_*.pdf"))
@@ -45,6 +53,16 @@ print(len(PDF_PATHS), "PDFs found")
 # 5. From the version's Output tab download `ain_<book>.json` and save it as `ocr_cache_ar/ain/<book>.json`.
 # 
 # The cache format is the same as the English `ocr_cache/`: a list of `[page_number, text]`.
+#
+# **Why "+ digits".** The books print Western digits (1,786; 6,124,030,420). AIN reads the Arabic text well but often gets these numbers
+# wrong, and EasyOCR's English model reads them well. So the numbers are re-read:
+# 1. `easyocr_digits_book()` runs EasyOCR (small, fine on a laptop GPU or the CPU): its Arabic model reads every text box, and every box that
+#    holds only a number is read again by its English model, whose reading replaces the Arabic one when it is more confident.
+#    Output: `ocr_cache_ar/easyocr_stock_digits/<book>.json`.
+# 2. `merge_digits()` lines up the numbers of AIN's page with the numbers of EasyOCR's page and swaps AIN's numbers for EasyOCR's.
+#    The words stay AIN's. Output: `ocr_cache_ar/ain_digits/<book>.json`.
+#
+# `load_book()` runs whichever of the two steps is missing, so with only the Kaggle output in `ocr_cache_ar/ain/` everything else is built here.
 
 
 _DIACRITICS = re.compile(r"[\u0617-\u061A\u064B-\u0652\u0670\u06D6-\u06ED]")
@@ -58,12 +76,95 @@ def clean_ar(text):
     text = _DIACRITICS.sub("", text).replace("ـ", "")
     return re.sub(r"\s+", " ", text).strip()
 
+NUMLIKE = re.compile(r"^[\d\s.,:;+\-−×xX÷=/()%<>\[\]{}*|'\"]+$")
+INDIC = re.compile(r"[٠-٩۰-۹]")
+
+def easyocr_digits_book(pdf_path, dpi=200):
+    # EasyOCR with numbers re-read by the English model -> ocr_cache_ar/easyocr_stock_digits/<book>.json
+    import cv2
+    import easyocr
+    from easyocr.utils import get_paragraph
+    gpu = torch.cuda.is_available()
+    rd_ar = easyocr.Reader(["ar", "en"], gpu=gpu, verbose=False)
+    rd_en = easyocr.Reader(["en"], gpu=gpu, detector=False, verbose=False)
+    pdf = pdfium.PdfDocument(str(pdf_path))
+    rows = []
+    for p in range(1, len(pdf) + 1):
+        native = pdf[p - 1].get_textpage().get_text_range().strip()
+        if len(native) > 100:  # page with a real text layer: no OCR needed
+            rows.append([p, clean_ar(native)])
+            continue
+        img = np.array(pdf[p - 1].render(scale=dpi / 72).to_pil().convert("RGB"))
+        grey = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        hl, fl = rd_ar.detect(img)
+        hl, fl = hl[0], fl[0]
+        key = lambda b: tuple(int(round(float(c))) for pt in b for c in pt)
+        en = {key(b): (t, c) for b, t, c in rd_en.recognize(grey, hl, fl, detail=1, paragraph=False)}
+        items = []
+        for b, t, c in rd_ar.recognize(grey, hl, fl, detail=1, paragraph=False):
+            et, ec = en.get(key(b), ("", 0.0))
+            # only a pure Western-digit box, only when the English model is more confident and finds the same digit groups
+            if t and NUMLIKE.match(t) and re.search(r"\d", t) and not INDIC.search(t):
+                a, e = re.findall(r"\d+", t), re.findall(r"\d+", et)
+                if e and len(a) == len(e) and ec > c:
+                    nums = iter(e)
+                    t = re.sub(r"\d+", lambda m: next(nums), t)
+            items.append([b, t, c])
+        text = " ".join(t for _, t in get_paragraph(items, mode="rtl")) if items else ""
+        rows.append([p, clean_ar(text)])
+        print(f"\r{pdf_path.stem}: EasyOCR page {p}/{len(pdf)}", end="")
+    print()
+    EASY_DIR.mkdir(parents=True, exist_ok=True)
+    (EASY_DIR / f"{pdf_path.stem}.json").write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+
+_NUM = re.compile(r"[0-9٠-٩]+(?:[.,٫٬][0-9٠-٩]+)*")
+_NUM_TR = str.maketrans("٠١٢٣٤٥٦٧٨٩٫٬", "0123456789.,")
+
+def merge_digits(ain, easy):
+    # AIN's words, EasyOCR's numbers: align the two pages' number sequences, swap AIN's numbers for EasyOCR's,
+    # insert numbers only EasyOCR saw after the previous aligned number, drop numbers only AIN saw
+    from difflib import SequenceMatcher
+    a_nums = list(_NUM.finditer(ain))
+    e_nums = [m.group() for m in _NUM.finditer(easy)]
+    value = lambda x: x.translate(_NUM_TR).replace(",", "")
+    repl, inserts = {}, {}
+    for op, i1, i2, j1, j2 in SequenceMatcher(None, [value(m.group()) for m in a_nums],
+                                              [value(x) for x in e_nums], autojunk=False).get_opcodes():
+        for k in range(i1, i2):
+            repl[k] = e_nums[j1 + k - i1] if j1 + k - i1 < j2 else ""
+        if j2 - j1 > i2 - i1:
+            inserts.setdefault(i2 - 1, []).extend(e_nums[j1 + i2 - i1:j2])
+    if not a_nums:
+        return ain.rstrip() + "\n" + " ".join(inserts[-1]) if -1 in inserts else ain
+    out, pos = [], 0
+    for i, m in enumerate(a_nums):
+        out.append(ain[pos:m.start()])
+        if i == 0 and -1 in inserts:
+            out.append(" ".join(inserts[-1]) + " ")
+        out.append(repl.get(i, m.group()))
+        if i in inserts:
+            out.append(" " + " ".join(inserts[i]))
+        pos = m.end()
+    out.append(ain[pos:])
+    return "".join(out)
+
+def build_ain_digits(pdf_path):
+    ain_file, easy_file = AIN_DIR / f"{pdf_path.stem}.json", EASY_DIR / f"{pdf_path.stem}.json"
+    if not ain_file.exists():
+        raise FileNotFoundError(
+            f"{ain_file} is missing: run ai/arabic/kaggle_ain_ocr.ipynb on Kaggle (see above) "
+            f"and save its ain_{pdf_path.stem}.json here as {ain_file.name}")
+    if not easy_file.exists():
+        easyocr_digits_book(pdf_path)
+    easy = {p: t for p, t in json.loads(easy_file.read_text(encoding="utf-8"))}
+    rows = [[p, merge_digits(t, easy.get(p, ""))] for p, t in json.loads(ain_file.read_text(encoding="utf-8"))]
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    (CACHE_DIR / f"{pdf_path.stem}.json").write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+
 def load_book(pdf_path):
     cache = CACHE_DIR / f"{pdf_path.stem}.json"
     if not cache.exists():
-        raise FileNotFoundError(
-            f"{cache} is missing: run ai/arabic/kaggle_ain_ocr.ipynb on Kaggle (see above) "
-            f"and save its ain_{pdf_path.stem}.json here as {cache.name}")
+        build_ain_digits(pdf_path)
     pages = json.loads(cache.read_text(encoding="utf-8"))
     total = len(pdfium.PdfDocument(str(pdf_path)))
     if len(pages) != total:
@@ -184,8 +285,6 @@ print(tokenize("إزاي أحسب محيط المستطيل والكسور ال�
 # `all-MiniLM-L6-v2` only knows English, so the Arabic notebook uses `BAAI/bge-m3`, a multilingual model that handles Arabic well (about 2.3 GB, downloaded once from Hugging Face). It runs on the GPU if PyTorch sees one, otherwise on the CPU (slower, a few minutes per collection).
 
 
-import torch
-
 client = chromadb.PersistentClient(path=DB_PATH)
 embed_fn = embedding_functions.SentenceTransformerEmbeddingFunction(
     model_name="BAAI/bge-m3", device="cuda" if torch.cuda.is_available() else "cpu")
@@ -238,8 +337,20 @@ def rrf(*rankings, k=60):
             fused[i] += 1 / (k + pos + 1)
     return fused.most_common()
 
+RERANK_TOP = 10  # the reranker reorders hybrid search's top 10 chunks
+_reranker = None
+
+def rerank_scores(q, texts):
+    global _reranker
+    if _reranker is None:
+        from sentence_transformers import CrossEncoder
+        _reranker = CrossEncoder("BAAI/bge-reranker-v2-m3", max_length=512,
+                                 device="cuda" if torch.cuda.is_available() else "cpu")
+    return _reranker.predict([(q, t) for t in texts], batch_size=8, show_progress_bar=False)
+
 def search(q, col=None, k=4, grade=None, show=True, method="hybrid", candidates=50):
-    """method: "dense" (embeddings only), "bm25" (keywords only) or "hybrid" (RRF of both)."""
+    """method: "dense" (embeddings only), "bm25" (keywords only), "hybrid" (RRF of both)
+    or "rerank" (hybrid, then the reranker reorders the top RERANK_TOP chunks)."""
     col = col or collection
     items, _ = SPARSE[col.name]
     if method == "dense":
@@ -251,6 +362,15 @@ def search(q, col=None, k=4, grade=None, show=True, method="hybrid", candidates=
         b, _ = bm25_ranking(q, col, candidates, grade)
         fused = rrf(d, b)[:k]
         ids, scores = [i for i, _ in fused], [s for _, s in fused]
+    elif method == "rerank":
+        d, _ = dense_ranking(q, col, candidates, grade)
+        b, _ = bm25_ranking(q, col, candidates, grade)
+        fused = [i for i, _ in rrf(d, b)]
+        top = fused[:RERANK_TOP]
+        sc = rerank_scores(q, [items[i]["text"] for i in top])
+        order = np.argsort(-np.asarray(sc))
+        ids = ([top[j] for j in order] + fused[RERANK_TOP:])[:k]
+        scores = ([float(sc[j]) for j in order] + [0.0] * len(fused))[:len(ids)]
     else:
         raise ValueError(method)
     hits = [(items[i]["source"], items[i]["page"], s, items[i]["text"]) for i, s in zip(ids, scores)]
@@ -262,6 +382,7 @@ def search(q, col=None, k=4, grade=None, show=True, method="hybrid", candidates=
 
 search("يعني إيه النموذج الشريطي؟", method="dense")  # What is a bar model?
 search("يعني إيه النموذج الشريطي؟", grade=4)
+search("يعني إيه النموذج الشريطي؟", grade=4, method="rerank")
 
 
 # *****Test set*****
@@ -310,7 +431,7 @@ print(len(test_set))
 # *****Evaluation function (hit rate and MRR)*****
 
 
-METHODS = ("dense", "bm25", "hybrid")
+METHODS = ("dense", "bm25", "hybrid", "rerank")
 
 def evaluate(col, k=4, filtered=False, verbose=False, method="hybrid"):
     hits, rr = 0, 0.0
@@ -354,8 +475,8 @@ for method in METHODS:
         hr, mrr = evaluate(collection, filtered=filtered, method=method)
         print(f"{method:<8}{'on' if filtered else 'off':<8}{hr:>7.2f}{mrr:>7.2f}")
 
-print("\nHybrid weak spots (grade filter on):")
-evaluate(collection, filtered=True, verbose=True, method="hybrid")
+print("\nHybrid + reranker weak spots (grade filter on):")
+evaluate(collection, filtered=True, verbose=True, method="rerank")
 
 
 # *****Page-level retrieval for the LLM*****
@@ -363,7 +484,7 @@ evaluate(collection, filtered=True, verbose=True, method="hybrid")
 
 page_lookup = {(name, p): t for name, pages in books.items() for p, t in pages}
 
-def retrieve_pages(q, grade=None, n_pages=3, k=12, method="hybrid"):
+def retrieve_pages(q, grade=None, n_pages=3, k=12, method="rerank"):
     seen, out = set(), []
     for source, page, score, _ in search(q, collection, k, grade, show=False, method=method):
         if (source, page) not in seen:
